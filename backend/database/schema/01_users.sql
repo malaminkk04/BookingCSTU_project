@@ -21,3 +21,25 @@ CREATE TABLE users (
 ) ENGINE=InnoDB
   DEFAULT CHARACTER SET=utf8mb4
   COLLATE=utf8mb4_unicode_ci;
+
+-- ========================================
+-- ตัวอย่างการกำหนดสิทธิ์ Admin ให้ผู้ใช้
+-- ========================================
+
+-- ตัวอย่าง: กำหนดให้บุคลากรที่มี username = 'teacher001'
+-- เป็นผู้ดูแลระบบ (Admin)
+
+-- UPDATE users
+-- SET role = 'admin',
+--     access_level = 'admin'
+-- WHERE username = 'teacher001';
+
+-- ตรวจสอบสิทธิ์ของผู้ใช้
+-- SELECT
+--     user_id,
+--     username,
+--     tu_id,
+--     role,
+--     access_level
+-- FROM users
+-- WHERE username = 'teacher001';

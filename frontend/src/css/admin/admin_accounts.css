@@ -705,3 +705,144 @@
     gap: 10px;
   }
 }
+
+/* Custom confirmation and result popup for account suspension */
+.admin-accounts-confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(15, 23, 42, 0.58);
+  backdrop-filter: blur(3px);
+}
+
+.admin-accounts-confirm-modal {
+  position: relative;
+  width: min(100%, 440px);
+  padding: 32px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 20px;
+  background: #fff;
+  color: #172033;
+  text-align: center;
+  box-shadow: 0 24px 70px rgba(15, 23, 42, 0.24);
+  animation: adminAccountsPopupIn 0.18s ease-out;
+}
+
+.admin-accounts-confirm-close {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 50%;
+  background: #f1f5f9;
+  color: #64748b;
+  font-size: 25px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.admin-accounts-confirm-close:hover { background: #e2e8f0; }
+.admin-accounts-confirm-close:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.admin-accounts-confirm-icon,
+.admin-accounts-feedback-icon {
+  display: flex;
+  width: 62px;
+  height: 62px;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto 18px;
+  border-radius: 50%;
+  font-size: 25px;
+}
+
+.admin-accounts-confirm-icon.suspend { background: #fff1f2; color: #dc2626; }
+.admin-accounts-confirm-icon.unsuspend,
+.admin-accounts-feedback-icon.success { background: #ecfdf5; color: #059669; }
+.admin-accounts-feedback-icon.error { background: #fff1f2; color: #dc2626; }
+
+.admin-accounts-confirm-modal h2 {
+  margin: 0 24px 9px;
+  color: #172033;
+  font-size: 21px;
+  font-weight: 700;
+}
+
+.admin-accounts-confirm-description {
+  margin: 0 auto 20px;
+  color: #64748b;
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.admin-accounts-confirm-user {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 13px;
+  background: #f8fafc;
+  text-align: left;
+}
+
+.admin-accounts-confirm-user > span,
+.admin-accounts-confirm-user > small { color: #64748b; font-size: 12px; }
+.admin-accounts-confirm-user > strong { color: #172033; font-size: 16px; }
+.admin-accounts-confirm-user > p { margin: 7px 0 0; color: #475569; font-size: 13px; }
+.admin-accounts-confirm-user > p strong { color: #dc2626; }
+
+.admin-accounts-confirm-warning {
+  margin: 15px 0 22px;
+  color: #b45309;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.admin-accounts-confirm-actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+
+.admin-accounts-confirm-actions button {
+  min-height: 43px;
+  padding: 0 17px;
+  border: 0;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.admin-accounts-confirm-actions button:hover:not(:disabled) { transform: translateY(-1px); }
+.admin-accounts-confirm-actions button:disabled { opacity: 0.6; cursor: not-allowed; }
+.admin-accounts-confirm-cancel { flex: 1; background: #f1f5f9; color: #475569; }
+.admin-accounts-confirm-cancel:hover:not(:disabled) { background: #e2e8f0; }
+.admin-accounts-confirm-submit { flex: 1.3; color: #fff; }
+.admin-accounts-confirm-submit.suspend { background: #dc2626; }
+.admin-accounts-confirm-submit.suspend:hover:not(:disabled) { background: #b91c1c; }
+.admin-accounts-confirm-submit.unsuspend,
+.admin-accounts-confirm-submit.neutral { background: #059669; }
+.admin-accounts-confirm-submit.unsuspend:hover:not(:disabled),
+.admin-accounts-confirm-submit.neutral:hover:not(:disabled) { background: #047857; }
+.admin-accounts-confirm-actions.single button { flex: 0 1 150px; }
+.admin-accounts-feedback-modal { padding-top: 36px; }
+
+@keyframes adminAccountsPopupIn {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@media (max-width: 480px) {
+  .admin-accounts-confirm-modal { padding: 28px 20px 22px; }
+  .admin-accounts-confirm-actions { flex-direction: column-reverse; }
+  .admin-accounts-confirm-actions button { width: 100%; }
+}

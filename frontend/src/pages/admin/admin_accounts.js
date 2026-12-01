@@ -115,6 +115,8 @@ export default function AdminAccounts() {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState("");
   const [actionLoading, setActionLoading] = useState(false);
+  const [pendingSuspensionUser, setPendingSuspensionUser] = useState(null);
+  const [suspensionFeedback, setSuspensionFeedback] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
 
   const loadUsers = useCallback(async () => {
@@ -262,17 +264,18 @@ const summary = useMemo(() => {
     }
   }
 
-  async function toggleSuspension(user) {
+  function openSuspensionConfirm(user) {
+    if (actionLoading) return;
+    setSuspensionFeedback(null);
+    setPendingSuspensionUser(user);
+  }
+
+  async function confirmSuspension() {
+    const user = pendingSuspensionUser;
+    if (!user || actionLoading) return;
+
     const suspended = isSuspended(user);
-
-    const confirmed = window.confirm(
-      suspended
-        ? `ยืนยันปลดระงับบัญชี ${getDisplayName(user)} หรือไม่?`
-        : `ยืนยันระงับบัญชี ${getDisplayName(user)} เป็นเวลา 30 วันหรือไม่?`
-    );
-
-    if (!confirmed) return;
-
+    setPendingSuspensionUser(null);
     setActionLoading(true);
     setError("");
     setMessage("");
@@ -306,7 +309,16 @@ const summary = useMemo(() => {
         );
       }
 
-      setMessage(result.message || "เปลี่ยนสถานะบัญชีสำเร็จ");
+      setMessage("");
+      setSuspensionFeedback({
+        type: "success",
+        title: suspended ? "ปลดระงับบัญชีสำเร็จ" : "ระงับบัญชีสำเร็จ",
+        message:
+          result.message ||
+          (suspended
+            ? `บัญชี ${getDisplayName(user)} สามารถเข้าใช้งานได้ตามปกติแล้ว`
+            : `บัญชี ${getDisplayName(user)} ถูกระงับเป็นเวลา 14 วัน`),
+      });
 
       await loadUsers();
 
@@ -319,9 +331,11 @@ const summary = useMemo(() => {
           : current
       );
     } catch (err) {
-      setError(
-        err.message || "เกิดข้อผิดพลาดในการเปลี่ยนสถานะบัญชี"
-      );
+      setSuspensionFeedback({
+        type: "error",
+        title: "ไม่สามารถเปลี่ยนสถานะบัญชีได้",
+        message: err.message || "เกิดข้อผิดพลาดในการเปลี่ยนสถานะบัญชี",
+      });
     } finally {
       setActionLoading(false);
     }
@@ -379,45 +393,24 @@ const summary = useMemo(() => {
 
         <section className="admin-accounts-summary">
           <article className="admin-accounts-summary-card">
-            <span className="admin-accounts-summary-icon">
-              <i className="fa-solid fa-users" aria-hidden="true" />
-            </span>
             <span>บัญชีทั้งหมด</span>
             <strong>{loading ? "—" : summary.total}</strong>
             <small>ผู้ใช้ทั้งหมดในระบบ</small>
           </article>
 
           <article className="admin-accounts-summary-card">
-            <span className="admin-accounts-summary-icon">
-              <i
-                className="fa-solid fa-graduation-cap"
-                aria-hidden="true"
-              />
-            </span>
             <span>นักศึกษา</span>
             <strong>{loading ? "—" : summary.students}</strong>
-            <small>บัญชีประเภท Student</small>
+            <small>บัญชีของนักศึกษา</small>
           </article>
 
           <article className="admin-accounts-summary-card">
-            <span className="admin-accounts-summary-icon">
-              <i
-                className="fa-solid fa-chalkboard-user"
-                aria-hidden="true"
-              />
-            </span>
             <span>อาจารย์</span>
             <strong>{loading ? "—" : summary.teachers}</strong>
-            <small>บัญชีประเภท Teacher</small>
+            <small>บัญชีของอาจารย์</small>
           </article>
 
           <article className="admin-accounts-summary-card">
-            <span className="admin-accounts-summary-icon">
-              <i
-                className="fa-solid fa-user-lock"
-                aria-hidden="true"
-              />
-            </span>
             <span>ถูกระงับ</span>
             <strong>{loading ? "—" : summary.suspended}</strong>
             <small>บัญชีที่กำลังถูกระงับ</small>
@@ -567,7 +560,7 @@ const summary = useMemo(() => {
                                 className={`admin-accounts-suspension-button ${
                                   suspended ? "unsuspend" : "suspend"
                                 }`}
-                                onClick={() => toggleSuspension(user)}
+                                onClick={() => openSuspensionConfirm(user)}
                                 disabled={actionLoading}
                               >
                                 {suspended ? "ปลดระงับ" : "ระงับบัญชี"}
@@ -776,14 +769,14 @@ const summary = useMemo(() => {
                       ? "unsuspend"
                       : "suspend"
                   }`}
-                  onClick={() => toggleSuspension(selectedUser)}
+                  onClick={() => openSuspensionConfirm(selectedUser)}
                   disabled={actionLoading}
                 >
                   {actionLoading
                     ? "กำลังดำเนินการ..."
                     : isSuspended(selectedUser)
                       ? "ปลดระงับบัญชี"
-                      : "ระงับบัญชี 30 วัน"}
+                      : "ระงับบัญชี 14 วัน"}
                 </button>
               )}
 
@@ -795,6 +788,114 @@ const summary = useMemo(() => {
                 ปิด
               </button>
             </footer>
+          </section>
+        </div>
+      )}
+
+      {pendingSuspensionUser && (
+        <div
+          className="admin-accounts-confirm-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !actionLoading) {
+              setPendingSuspensionUser(null);
+            }
+          }}
+        >
+          <section
+            className="admin-accounts-confirm-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="admin-accounts-confirm-title"
+          >
+            <button
+              type="button"
+              className="admin-accounts-confirm-close"
+              onClick={() => setPendingSuspensionUser(null)}
+              disabled={actionLoading}
+              aria-label="ปิดหน้าต่าง"
+            >
+              ×
+            </button>
+
+            <h2 id="admin-accounts-confirm-title">
+              {isSuspended(pendingSuspensionUser)
+                ? "ยืนยันปลดระงับบัญชี"
+                : "ยืนยันระงับบัญชี"}
+            </h2>
+            <p className="admin-accounts-confirm-description">
+              {isSuspended(pendingSuspensionUser)
+                ? "คุณต้องการปลดระงับบัญชีผู้ใช้นี้ใช่หรือไม่?"
+                : "คุณต้องการระงับบัญชีผู้ใช้นี้เป็นเวลา 14 วันใช่หรือไม่?"}
+            </p>
+
+            <div className="admin-accounts-confirm-user">
+              <span>บัญชีผู้ใช้</span>
+              <strong>{getDisplayName(pendingSuspensionUser)}</strong>
+              <small>
+                {pendingSuspensionUser.tu_id || pendingSuspensionUser.username || "-"}
+              </small>
+              {!isSuspended(pendingSuspensionUser) && (
+                <p>ระยะเวลาระงับบัญชี <strong>14 วัน</strong></p>
+              )}
+            </div>
+
+            <p className="admin-accounts-confirm-warning">
+              {isSuspended(pendingSuspensionUser)
+                ? "เมื่อปลดระงับแล้ว ผู้ใช้จะสามารถเข้าใช้งานระบบได้ตามปกติ"
+                : "ผู้ใช้จะไม่สามารถเข้าใช้งานระบบได้ในระหว่างที่ถูกระงับบัญชี"}
+            </p>
+
+            <div className="admin-accounts-confirm-actions">
+              <button
+                type="button"
+                className="admin-accounts-confirm-cancel"
+                onClick={() => setPendingSuspensionUser(null)}
+                disabled={actionLoading}
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="button"
+                className={`admin-accounts-confirm-submit ${isSuspended(pendingSuspensionUser) ? "unsuspend" : "suspend"}`}
+                onClick={confirmSuspension}
+                disabled={actionLoading}
+              >
+                {actionLoading
+                  ? "กำลังดำเนินการ..."
+                  : isSuspended(pendingSuspensionUser)
+                    ? "ยืนยันปลดระงับ"
+                    : "ยืนยันระงับบัญชี"}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {suspensionFeedback && (
+        <div className="admin-accounts-confirm-backdrop">
+          <section
+            className="admin-accounts-confirm-modal admin-accounts-feedback-modal"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="admin-accounts-feedback-title"
+          >
+            <div className={`admin-accounts-feedback-icon ${suspensionFeedback.type}`}>
+              <i
+                className={`fa-solid ${suspensionFeedback.type === "success" ? "fa-check" : "fa-circle-exclamation"}`}
+                aria-hidden="true"
+              />
+            </div>
+            <h2 id="admin-accounts-feedback-title">{suspensionFeedback.title}</h2>
+            <p className="admin-accounts-confirm-description">{suspensionFeedback.message}</p>
+            <div className="admin-accounts-confirm-actions single">
+              <button
+                type="button"
+                className="admin-accounts-confirm-submit neutral"
+                onClick={() => setSuspensionFeedback(null)}
+              >
+                ตกลง
+              </button>
+            </div>
           </section>
         </div>
       )}

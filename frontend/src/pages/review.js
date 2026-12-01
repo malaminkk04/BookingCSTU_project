@@ -640,7 +640,7 @@ function getRoomStat(room) {
           </div>
 
           <div className="feedback-cta-copy">
-            <h2>รีวิวระบบ คอมเพลน หรือแจ้งซ่อม</h2>
+            <h2>รีวิวระบบ ร้องเรียน หรือแจ้งซ่อม</h2>
             <p>แบ่งปันความคิดเห็น แจ้งข้อร้องเรียน หรือปัญหาห้องและอุปกรณ์</p>
           </div>
 
@@ -649,7 +649,7 @@ function getRoomStat(room) {
             className="button button-primary"
             onClick={openModal}
           >
-            ＋ รีวิว / คอมเพลน / แจ้งซ่อม
+            ＋ รีวิว / ร้องเรียน / แจ้งซ่อม
           </button>
         </section>
 
@@ -921,12 +921,6 @@ function getRoomStat(room) {
                             {review.name || review.reviewer_name || "ผู้ใช้งาน"}
                             </span>
 
-                            {review.verified && (
-                              <span className="verified">
-                                ✓ เคยจองห้องจริง
-                              </span>
-                            )}
-
                           </div>
 
                           <p className="review-date">
@@ -1050,10 +1044,8 @@ function getRoomStat(room) {
                       <div className="review-main">
                         <div className="review-meta">
                           <span className="reviewer-name">{reviewerName}</span>
-                          {review.verified && <span className="verified">✓ ผู้ใช้ที่เข้าสู่ระบบ</span>}
                         </div>
                         <p className="review-date">
-                          {formatThaiDate(review.date || review.created_at)} · รีวิวระบบ
                         </p>
                         <div className="review-stars" aria-label={`${review.rating} จาก 5 ดาว`}>
                           <Stars rating={review.rating} />
@@ -1061,7 +1053,6 @@ function getRoomStat(room) {
                         </div>
                         <p className="review-message">{reviewMessage}</p>
                       </div>
-                      <span className="review-status">✓ รีวิวระบบ</span>
                     </article>
                   );
                 })}
@@ -1113,7 +1104,7 @@ function getRoomStat(room) {
             </button>
 
             <p className="eyebrow">YOUR FEEDBACK MATTERS</p>
-            <h2 id="feedbackModalTitle">รีวิวระบบ / คอมเพลน / แจ้งซ่อม</h2>
+            <h2 id="feedbackModalTitle">รีวิวระบบ / ร้องเรียน / แจ้งซ่อม</h2>
 
             <p className="modal-description">
               เลือกประเภทที่ต้องการส่ง เพื่อช่วยพัฒนาระบบและการให้บริการ

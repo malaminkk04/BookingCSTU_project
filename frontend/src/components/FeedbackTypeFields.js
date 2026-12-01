@@ -23,7 +23,7 @@ export default function FeedbackTypeFields({
         <label htmlFor="feedbackType">ประเภทความคิดเห็น</label>
         <select id="feedbackType" value={feedbackType} onChange={onTypeChange}>
           <option value={FEEDBACK_TYPES.REVIEW}>รีวิว</option>
-          <option value={FEEDBACK_TYPES.COMPLAINT}>คอมเพลน</option>
+          <option value={FEEDBACK_TYPES.COMPLAINT}>ร้องเรียน</option>
           <option value={FEEDBACK_TYPES.REPAIR}>แจ้งซ่อม</option>
         </select>
       </div>

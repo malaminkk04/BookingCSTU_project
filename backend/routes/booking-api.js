@@ -7,7 +7,7 @@ const CHECKIN_LOCATION = {
   longitude: 100.606303
 };
 
-const CHECKIN_RADIUS_METERS = 500;
+const CHECKIN_RADIUS_METERS = 5000;
 
 function calculateDistanceMeters(lat1, lon1, lat2, lon2) {
   const earthRadius = 6371000;

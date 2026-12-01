@@ -10,9 +10,17 @@ const STATUS_LABELS = {
   no_show: "ไม่มาใช้งาน",
 };
 
-const STATUS_ORDER = [
+// สถานะทั้งหมดที่ระบบรองรับ
+const ALL_STATUS_ORDER = [
   "reserved",
   "checked_in",
+  "completed",
+  "cancelled",
+  "no_show",
+];
+
+// สถานะที่ต้องการแสดงในส่วนวิเคราะห์การจอง
+const STATUS_ORDER = [
   "completed",
   "cancelled",
   "no_show",
@@ -174,7 +182,7 @@ function AdminDashboard() {
             ? result.unknownStatuses
             : []),
           ...Object.keys(counts).filter(
-            (status) => !STATUS_ORDER.includes(status)
+            (status) => !ALL_STATUS_ORDER.includes(status)
           ),
         ];
 
