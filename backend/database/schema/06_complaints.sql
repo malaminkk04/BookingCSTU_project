@@ -6,9 +6,9 @@ CREATE TABLE complaints (
     description TEXT NOT NULL,
     status ENUM(
         'รอดำเนินการ',
-        'กำลังตรวจสอบ',
         'กำลังดำเนินการ',
-        'เสร็จสิ้น'
+        'เสร็จสิ้น',
+        'ยกเลิก'
     ) NOT NULL DEFAULT 'รอดำเนินการ',
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (complaint_id),

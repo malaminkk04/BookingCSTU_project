@@ -80,10 +80,10 @@ describe("Admin Support feedback management", () => {
     expect(container.textContent).toContain("Room 1");
     const complaintStatuses = Array.from(container.querySelectorAll(".admin-support-status-label option"))
       .map((option) => option.value);
-    expect(complaintStatuses).toEqual(["รอดำเนินการ", "กำลังตรวจสอบ", "กำลังดำเนินการ", "เสร็จสิ้น"]);
-    await act(async () => Simulate.change(container.querySelector(".admin-support-status-label select"), { target: { value: "กำลังตรวจสอบ" } }));
+    expect(complaintStatuses).toEqual(["รอดำเนินการ", "กำลังดำเนินการ", "เสร็จสิ้น", "ยกเลิก"]);
+    await act(async () => Simulate.change(container.querySelector(".admin-support-status-label select"), { target: { value: "ยกเลิก" } }));
     await flush();
-    expect(calls.some((call) => call.url.includes("/api/admin/complaints/4/status") && JSON.parse(call.options.body).status === "กำลังตรวจสอบ")).toBe(true);
+    expect(calls.some((call) => call.url.includes("/api/admin/complaints/4/status") && JSON.parse(call.options.body).status === "ยกเลิก")).toBe(true);
     await act(async () => Simulate.click(container.querySelector(".admin-support-modal-close")));
 
     const reviewsTab = Array.from(container.querySelectorAll(".admin-support-tab"))

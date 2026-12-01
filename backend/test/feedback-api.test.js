@@ -173,9 +173,10 @@ test("admins can view and update all records but invalid statuses and non-admins
     assert.equal((await request("/api/admin/reviews/1/status", { token: "admin", method: "PATCH", body: { status: "ซ่อนรีวิว" } })).status, 400);
     assert.equal((await request("/api/admin/reviews/1/status", { token: "admin", method: "PATCH", body: { status: "hidden" } })).status, 200);
     assert.equal((await request("/api/admin/reviews", { token: "admin" })).body.data.find((item) => item.review_id === 1).status, "hidden");
-    assert.equal((await request("/api/admin/complaints/7/status", { token: "admin", method: "PATCH", body: { status: "ปิดเรื่อง" } })).status, 400);
+    assert.equal((await request("/api/admin/complaints/7/status", { token: "admin", method: "PATCH", body: { status: "กำลังตรวจสอบ" } })).status, 400);
     assert.equal((await request("/api/admin/complaints/7/status", { token: "admin", method: "PATCH", body: { status: "เสร็จสิ้น" } })).status, 200);
     assert.equal((await request("/api/admin/complaints/7", { token: "admin" })).body.data.status, "เสร็จสิ้น");
+    assert.equal((await request("/api/admin/complaints/7/status", { token: "admin", method: "PATCH", body: { status: "ยกเลิก" } })).status, 200);
     assert.equal((await request("/api/admin/repairs/8/status", { token: "admin", method: "PATCH", body: { status: "ยกเลิก" } })).status, 200);
     const repair = await request("/api/admin/repairs/8", { token: "admin" });
     assert.equal(repair.body.data.description, "Details");

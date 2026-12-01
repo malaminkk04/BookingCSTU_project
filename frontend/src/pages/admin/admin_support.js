@@ -21,9 +21,9 @@ const CONFIG = {
     endpoint: "/api/admin/complaints",
     statuses: [
       "รอดำเนินการ",
-      "กำลังตรวจสอบ",
       "กำลังดำเนินการ",
       "เสร็จสิ้น",
+      "ยกเลิก",
     ],
     fields: [
       ["id", "รหัส"],
