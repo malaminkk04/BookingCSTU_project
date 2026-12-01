@@ -7,7 +7,7 @@ CREATE TABLE complaints (
     status ENUM(
         'รอดำเนินการ',
         'กำลังตรวจสอบ',
-        'ดำเนินการแล้ว',
+        'กำลังดำเนินการ',
         'เสร็จสิ้น'
     ) NOT NULL DEFAULT 'รอดำเนินการ',
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,

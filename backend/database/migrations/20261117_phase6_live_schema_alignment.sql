@@ -122,7 +122,7 @@ ALTER TABLE bookings
 ALTER TABLE complaints
     MODIFY COLUMN description TEXT NOT NULL,
     MODIFY COLUMN status ENUM(
-        'รอดำเนินการ', 'กำลังตรวจสอบ', 'ดำเนินการแล้ว', 'เสร็จสิ้น'
+        'รอดำเนินการ', 'กำลังตรวจสอบ', 'กำลังดำเนินการ', 'เสร็จสิ้น'
     ) NOT NULL DEFAULT 'รอดำเนินการ',
     ADD KEY idx_complaints_status_created (status, created_at),
     ADD CONSTRAINT fk_complaints_user

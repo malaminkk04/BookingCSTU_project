@@ -541,8 +541,7 @@ function AdminRooms() {
               <option value="1">ชั้น 1</option>
               <option value="2">ชั้น 2</option>
               <option value="3">ชั้น 3</option>
-              <option value="4">ชั้น 4</option>
-              <option value="5">ชั้น 5</option>
+              
             </select>
           </label>
 
