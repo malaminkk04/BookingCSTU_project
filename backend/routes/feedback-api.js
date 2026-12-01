@@ -1,5 +1,6 @@
 const express = require("express");
 
+const COMPLAINT_STATUSES = ["รอดำเนินการ", "กำลังดำเนินการ", "ดำเนินการแล้ว", "ยกเลิก"];
 const REPAIR_STATUSES = ["รอดำเนินการ", "กำลังซ่อม", "ซ่อมเสร็จ", "ยกเลิก"];
 const REVIEW_STATUSES = ["visible", "hidden"];
 
