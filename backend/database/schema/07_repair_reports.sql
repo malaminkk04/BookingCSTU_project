@@ -28,3 +28,14 @@ CREATE TABLE repair_reports (
 ) ENGINE=InnoDB
   DEFAULT CHARACTER SET=utf8mb4
   COLLATE=utf8mb4_unicode_ci;
+
+SELECT
+    repair_id,
+    user_id,
+    room_id,
+    subject,
+    description,
+    status,
+    DATE_FORMAT(created_at, '%d/%m/%Y %H:%i:%s') AS created_at
+FROM repair_reports
+ORDER BY created_at DESC;

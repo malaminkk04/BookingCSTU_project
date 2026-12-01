@@ -14,7 +14,7 @@ const CHECKIN_LOCATION = {
 };
 
 // ระยะสูงสุดที่อนุญาตให้เช็กอิน (เมตร)
-const CHECKIN_RADIUS_METERS = 5000;
+const CHECKIN_RADIUS_METERS = 500;
 
 // ---------- ฟังก์ชันช่วยเหลือ (Helpers) ----------
 

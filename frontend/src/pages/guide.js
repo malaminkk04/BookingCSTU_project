@@ -12,11 +12,12 @@ function Guide() {
           <h1>คู่มือการใช้งาน</h1>
           <p>
             แนะนำขั้นตอนการจองห้องประชุม การเช็กอิน และการยกเลิกการจอง
-            สำหรับระบบจองห้องประชุมคณะวิทยาศาสตร์และเทคโนโลยี
-            มหาวิทยาลัยธรรมศาสตร์ ศูนย์รังสิต
+            <br />
+            สำหรับระบบจองห้องประชุม สาขาวิทยาการคอมพิวเตอร์ 
+            <br />
+            คณะวิทยาศาสตร์และเทคโนโลยี มหาวิทยาลัยธรรมศาสตร์ ศูนย์รังสิต
           </p>
         </section>
-
         <section className="guide-summary">
           <article className="guide-summary-card">
             <span className="guide-card-icon">📅</span>
@@ -183,7 +184,8 @@ function Guide() {
         <section className="guide-footer">
           <h2>พร้อมจองห้องประชุมแล้วหรือยัง?</h2>
           <p>ไปที่หน้า HOME เพื่อค้นหาและจองห้องประชุมที่คุณต้องการ</p>
-          <a className="guide-home-button" href="/homepage">
+
+          <a className="guide-home-button" href="/BookingCSTU_project/homepage">
             กลับไปหน้า HOME
           </a>
         </section>

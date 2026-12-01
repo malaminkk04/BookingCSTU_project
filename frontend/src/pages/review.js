@@ -815,10 +815,7 @@ function getRoomStat(room) {
                       </span>
                     </div>
 
-                    <p className="room-card-desc">
-                      {description || "ยังไม่มีรายละเอียดของห้องนี้"}
-                    </p>
-
+                    
                     <button
                       type="button"
                       className="room-card-button"

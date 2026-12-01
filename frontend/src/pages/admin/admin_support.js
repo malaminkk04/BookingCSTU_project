@@ -83,20 +83,24 @@ function getStoredUser() {
   }
 }
 
-// แปลงวันที่ให้อยู่ในรูปแบบวันที่ภาษาไทย
+// แปลงวันที่และเวลาเป็นรูปแบบภาษาไทย โดยใช้เวลาไทย
 function formatDate(value) {
   if (!value) return "-";
 
   const date = new Date(value);
 
-  // หากข้อมูลวันที่ไม่ถูกต้อง ให้แสดงค่าต้นฉบับ
-  if (Number.isNaN(date.getTime())) return value;
+  if (Number.isNaN(date.getTime())) return String(value);
 
-  return date.toLocaleDateString("th-TH", {
-    year: "numeric",
-    month: "short",
+  return new Intl.DateTimeFormat("th-TH", {
+    timeZone: "Asia/Bangkok",
     day: "numeric",
-  });
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).format(date) + " น.";
 }
 
 // ค้นหา ID ของรายการ รองรับชื่อฟิลด์ ID หลายรูปแบบ
@@ -584,10 +588,10 @@ export default function AdminSupport() {
                               )}
                               <small> {value ?? 0}/5</small>
                             </span>
-                          ) : key === "created_at" ? (
-                            /* แปลงวันที่ให้อ่านง่าย */
-                            formatDate(value)
-                          ) : (
+                          )  : key === "created_at" || key === "updated_at" ? (
+                                /* แสดงวันที่และเวลาเป็นเวลาไทย */
+                                formatDate(value)
+                              ) : (
                             /* แสดงข้อมูลทั่วไปในตาราง */
                             <span
                               className={
@@ -680,11 +684,11 @@ export default function AdminSupport() {
                   <strong>{key}</strong>
 
                   <span>
-                    {key === "created_at"
+                    {key === "created_at" || key === "updated_at"
                       ? formatDate(value)
                       : value == null || value === ""
-                      ? "-"
-                      : String(value)}
+                        ? "-"
+                        : String(value)}
                   </span>
                 </div>
               ))}
