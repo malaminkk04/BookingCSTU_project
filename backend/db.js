@@ -7,7 +7,7 @@ const {
   BOOKING_QUOTA_STATUSES
 } = require("./utils/booking-status");
 const {
-  BOOKING_QUOTA_LIMIT_MINUTES,
+  BOOKING_RULES,
   normalizeDate,
   normalizeTime,
   validateBookingDateTime,
@@ -58,11 +58,6 @@ const STUDENT_ROOMS = [
   "315"
 ];
 
-const OPEN_TIME = "08:00:00";
-const CLOSE_TIME = "16:00:00";
-const CHECK_IN_GRACE_MINUTES = 15;
-const CANCEL_LIMIT_MINUTES = 30;
-const NO_SHOW_SUSPENSION_DAYS = 14;
 const TIME_ZONE = "Asia/Bangkok";
 
 function callbackResult(promise, callback) {
@@ -291,7 +286,7 @@ function addBooking(booking, callback) {
 
       if (isSuspendedUntilActive(user.suspended_until)) {
         const error = new Error(
-          "บัญชีถูกระงับการจองชั่วคราว 2 สัปดาห์ เนื่องจากไม่มาใช้งานเกิน 2 ครั้ง"
+          `บัญชีถูกระงับการจองชั่วคราว ${BOOKING_RULES.suspensionDays} วัน เนื่องจากไม่มาใช้งานเกิน ${BOOKING_RULES.noShowsBeforeSuspension} ครั้ง`
         );
 
         error.code = "ACCOUNT_SUSPENDED";
@@ -364,7 +359,7 @@ function addBooking(booking, callback) {
         );
 
         if (bookingQuota.exceeded) {
-          throw new Error("การจองต้องไม่เกิน 20 ชั่วโมงต่อเดือน");
+          throw new Error(`การจองต้องไม่เกิน ${BOOKING_RULES.quotaMinutes / 60} ชั่วโมงต่อเดือน`);
         }
       }
 
@@ -398,7 +393,7 @@ function addBooking(booking, callback) {
         status: "reserved",
         quota: {
           month: validated.date.slice(0, 7),
-          limit_minutes: BOOKING_QUOTA_LIMIT_MINUTES,
+          limit_minutes: BOOKING_RULES.quotaMinutes,
           used_minutes: bookingQuota.used_minutes,
           remaining_minutes: bookingQuota.remaining_minutes
         }
@@ -434,7 +429,7 @@ function getMonthlyBookingQuota(userId, date = getBangkokDate(), callback) {
     const quota = summarizeBookingQuota(usedMinutes);
     return {
       month: monthStart.slice(0, 7),
-      limit_minutes: BOOKING_QUOTA_LIMIT_MINUTES,
+      limit_minutes: BOOKING_RULES.quotaMinutes,
       used_minutes: quota.used_minutes,
       remaining_minutes: quota.remaining_minutes
     };
@@ -699,8 +694,8 @@ function deleteBooking(bookingId, userId, callback) {
       const nowDate = new Date(`${now.replace(" ", "T")}+07:00`);
       const minutesRemaining = (startDate.getTime() - nowDate.getTime()) / 60000;
 
-      if (minutesRemaining < CANCEL_LIMIT_MINUTES) {
-        throw new Error("ต้องยกเลิกก่อนเวลาเริ่มจองอย่างน้อย 30 นาที");
+      if (minutesRemaining < BOOKING_RULES.cancelLimitMinutes) {
+        throw new Error(`ต้องยกเลิกก่อนเวลาเริ่มจองอย่างน้อย ${BOOKING_RULES.cancelLimitMinutes} นาที`);
       }
 
       await connection.execute(
@@ -771,9 +766,9 @@ function checkInBooking(bookingId, userId, callback) {
       if (!isWithinCheckInWindow(
         startTimestamp,
         nowTimestamp,
-        CHECK_IN_GRACE_MINUTES
+        BOOKING_RULES.checkInGraceMinutes
       )) {
-        throw new Error("เช็กอินได้ตั้งแต่ 15 นาทีก่อนเวลาเริ่มถึง 15 นาทีหลังเวลาเริ่ม");
+        throw new Error(`เช็กอินได้ตั้งแต่ ${BOOKING_RULES.checkInGraceMinutes} นาทีก่อนเวลาเริ่มถึง ${BOOKING_RULES.checkInGraceMinutes} นาทีหลังเวลาเริ่ม`);
       }
 
       await connection.execute(
@@ -812,7 +807,7 @@ async function updateBookingStatuses() {
     const now = getBangkokDateTime();
     const noShowCutoff = getBangkokDateTimeMinutesBefore(
       now,
-      CHECK_IN_GRACE_MINUTES
+      BOOKING_RULES.checkInGraceMinutes
     );
 
     // เปลี่ยนสถานะรายการที่เช็กอินแล้วและหมดเวลาเป็น completed
@@ -825,7 +820,7 @@ async function updateBookingStatuses() {
       [now]
     );
 
-    // ค้นหารายการที่ไม่มาเช็กอินเกิน 15 นาที
+    // ค้นหารายการที่ไม่มาเช็กอินเกินช่วงเวลาที่กำหนด
     const [missedBookings] = await connection.execute(
       `SELECT booking_id, user_id
        FROM bookings
@@ -851,8 +846,8 @@ async function updateBookingStatuses() {
       const nextCount =
         Number(users[0].no_show_count || 0) + 1;
 
-      // ระงับเมื่อ No-show ครบทุก 3 ครั้ง
-      if (nextCount > 0 && nextCount % 3 === 0) {
+      const noShowCycle = BOOKING_RULES.noShowsBeforeSuspension + 1;
+      if (nextCount > 0 && nextCount % noShowCycle === 0) {
         await connection.execute(
           `UPDATE users
            SET no_show_count = ?,
@@ -866,7 +861,7 @@ async function updateBookingStatuses() {
             nextCount,
             now,
             now,
-            NO_SHOW_SUSPENSION_DAYS,
+            BOOKING_RULES.suspensionDays,
             booking.user_id
           ]
         );

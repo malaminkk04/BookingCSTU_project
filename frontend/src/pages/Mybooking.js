@@ -6,15 +6,7 @@ import "../css/Mybooking.css";
 import Navbar from "../components/navbar";
 import BookingReviewButton from "../components/BookingReviewButton";
 import API_BASE_URL from "../services/api";
-
-// พิกัดเช็กอิน
-const CHECKIN_LOCATION = {
-  latitude: 14.0735763,
-  longitude: 100.606303,
-};
-
-// ระยะสูงสุดที่อนุญาตให้เช็กอิน (เมตร)
-const CHECKIN_RADIUS_METERS = 500;
+import useBookingRules from "../hooks/useBookingRules";
 
 // ---------- ฟังก์ชันช่วยเหลือ (Helpers) ----------
 
@@ -145,10 +137,10 @@ function normalizeBookingDate(value) {
   return match ? match[1] : "";
 }
 
-// ตรวจสอบเวลา Check-in
-// อนุญาตตั้งแต่ 15 นาที ก่อนเวลาเริ่มจอง
-// จนถึง 15 นาที หลังเวลาเริ่มจอง
-function isCheckInWindowOpen(booking, now) {
+// ตรวจสอบเวลา Check-in ตามเงื่อนไขจาก backend
+function isCheckInWindowOpen(booking, now, graceMinutes) {
+  if (!Number.isFinite(graceMinutes)) return false;
+
   const date = normalizeBookingDate(
     booking?.booking_date || booking?.date || booking?.bookingDate
   );
@@ -177,16 +169,16 @@ function isCheckInWindowOpen(booking, now) {
     return false;
   }
 
-  const checkInStart = start - 15 * 60 * 1000;
-  const checkInEnd = start + 15 * 60 * 1000;
+  const graceMilliseconds = graceMinutes * 60 * 1000;
+  const checkInStart = start - graceMilliseconds;
+  const checkInEnd = start + graceMilliseconds;
 
   return now >= checkInStart && now <= checkInEnd;
 }
 
-const CANCEL_LIMIT_MS = 30 * 60_000;
+function isCancelAvailable(booking, now, cancelLimitMinutes) {
+  if (!Number.isFinite(cancelLimitMinutes)) return false;
 
-// ยกเลิกได้เมื่อเหลือเวลาก่อนเริ่มจอง >= 30 นาที
-function isCancelAvailable(booking, now) {
   const date = String(
     booking?.booking_date || booking?.date || booking?.bookingDate || ""
   ).slice(0, 10);
@@ -203,7 +195,7 @@ function isCancelAvailable(booking, now) {
   const normalizedTime = time.length === 5 ? `${time}:00` : time;
   const start = parseBackendBangkokTime(`${date} ${normalizedTime}`);
 
-  return Number.isFinite(start) && start - now >= CANCEL_LIMIT_MS;
+  return Number.isFinite(start) && start - now >= cancelLimitMinutes * 60_000;
 }
 
 function formatBackendBangkokTime(value) {
@@ -261,6 +253,7 @@ function getEffectiveStatus(booking, checkedIn) {
 
 function Mybooking() {
   const navigate = useNavigate();
+  const { rules: bookingRules, error: bookingRulesError } = useBookingRules();
 
   const [user] = useState(() => getStoredUser());
   const [bookings, setBookings] = useState([]);
@@ -486,11 +479,25 @@ function Mybooking() {
       return;
     }
 
-    // ตรวจสอบช่วงเวลาเมื่อกดปุ่ม
-    if (!isCheckInWindowOpen(booking, now)) {
+    if (!bookingRules) {
       showCheckInPopup(
         "error",
-        "ไม่สามารถเช็กอินได้ เนื่องจากไม่อยู่ในช่วงเวลาที่อนุญาตให้เช็กอิน โดยสามารถเช็กอินได้ตั้งแต่ 15 นาทีก่อนเวลาเริ่มจอง ถึง 15 นาทีหลังเวลาเริ่มจอง"
+        bookingRulesError || "กำลังโหลดเงื่อนไขการเช็กอิน กรุณาลองอีกครั้ง"
+      );
+      return;
+    }
+
+    // ตรวจสอบช่วงเวลาเมื่อกดปุ่ม
+    if (
+      !isCheckInWindowOpen(
+        booking,
+        now,
+        bookingRules.checkInGraceMinutes
+      )
+    ) {
+      showCheckInPopup(
+        "error",
+        `ไม่สามารถเช็กอินได้ เนื่องจากไม่อยู่ในช่วงเวลาที่อนุญาต โดยเช็กอินได้ตั้งแต่ ${bookingRules.checkInGraceMinutes} นาทีก่อนเวลาเริ่มจอง ถึง ${bookingRules.checkInGraceMinutes} นาทีหลังเวลาเริ่มจอง`
       );
       return;
     }
@@ -523,15 +530,15 @@ function Mybooking() {
           const distance = getDistanceInMeters(
             latitude,
             longitude,
-            CHECKIN_LOCATION.latitude,
-            CHECKIN_LOCATION.longitude
+            bookingRules.checkInLocation.latitude,
+            bookingRules.checkInLocation.longitude
           );
 
           // อยู่นอกระยะ -> แสดง Pop-up
-          if (distance > CHECKIN_RADIUS_METERS) {
+          if (distance > bookingRules.checkInRadiusMeters) {
             showCheckInPopup(
               "error",
-              `ไม่สามารถเช็กอินได้ เนื่องจากคุณไม่ได้อยู่ในระยะที่กำหนด โดยตำแหน่งของคุณอยู่ห่างจากจุดเช็กอินประมาณ ${Math.round(distance)} เมตร กรุณาอยู่ภายในระยะ ${CHECKIN_RADIUS_METERS} เมตร`
+              `ไม่สามารถเช็กอินได้ เนื่องจากคุณไม่ได้อยู่ในระยะที่กำหนด โดยตำแหน่งของคุณอยู่ห่างจากจุดเช็กอินประมาณ ${Math.round(distance)} เมตร กรุณาอยู่ภายในระยะ ${bookingRules.checkInRadiusMeters} เมตร`
             );
             return;
           }
@@ -842,8 +849,16 @@ function Mybooking() {
         status,
         reviewed,
         reviewStatusLoaded,
-        checkInAvailable: isCheckInWindowOpen(booking, now),
-        cancelAvailable: isCancelAvailable(booking, now),
+        checkInAvailable: isCheckInWindowOpen(
+          booking,
+          now,
+          bookingRules?.checkInGraceMinutes
+        ),
+        cancelAvailable: isCancelAvailable(
+          booking,
+          now,
+          bookingRules?.cancelLimitMinutes
+        ),
       };
     })
     .filter((item) => item.status.className !== "cancelled");
@@ -1066,6 +1081,13 @@ function Mybooking() {
               >
                 ×
               </button>
+            </div>
+          )}
+
+          {bookingRulesError && (
+            <div className="booking-alert error-alert" role="alert">
+              <span aria-hidden="true">!</span>
+              <span>{bookingRulesError}</span>
             </div>
           )}
 

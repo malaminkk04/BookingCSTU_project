@@ -1,10 +1,16 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const {
+  BOOKING_RULES,
   BOOKING_QUOTA_STATUSES,
   BOOKING_QUOTA_LIMIT_MINUTES,
+  MAX_BOOKING_MINUTES,
+  MIN_BOOKING_MINUTES,
+  BOOKING_INTERVAL_MINUTES,
+  addMonthsClamped,
   addOneMonthClamped,
   calculateMonthlyUsageMinutes,
+  getMinutes,
   getMonthDateBounds,
   summarizeBookingQuota,
   validateBookingDateTime
@@ -14,6 +20,12 @@ const NOW = "2026-01-25 07:00:00";
 
 function validBooking(date = "2026-01-30", start = "10:00", end = "10:30") {
   return validateBookingDateTime(date, start, end, NOW);
+}
+
+function formatTime(minutes) {
+  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(
+    minutes % 60
+  ).padStart(2, "0")}`;
 }
 
 test("rejects past dates and past start times using Bangkok clock input", () => {
@@ -32,12 +44,25 @@ test("rejects past dates and past start times using Bangkok clock input", () => 
   );
 });
 
-test("allows Monday through Friday and rejects Saturday and Sunday", () => {
-  for (const date of ["2026-01-26", "2026-01-27", "2026-01-28", "2026-01-29", "2026-01-30"]) {
-    assert.equal(validBooking(date).date, date);
+test("booking date validation follows the configured weekdays", () => {
+  const dates = [
+    "2026-01-26",
+    "2026-01-27",
+    "2026-01-28",
+    "2026-01-29",
+    "2026-01-30",
+    "2026-01-31",
+    "2026-02-01"
+  ];
+
+  for (const date of dates) {
+    const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
+    if (BOOKING_RULES.allowedWeekdays.includes(weekday)) {
+      assert.equal(validBooking(date).date, date);
+    } else {
+      assert.throws(() => validBooking(date), /วันที่เลือก/);
+    }
   }
-  assert.throws(() => validBooking("2026-01-31"), /จันทร์ถึงวันศุกร์/);
-  assert.throws(() => validBooking("2026-02-01"), /จันทร์ถึงวันศุกร์/);
 });
 
 test("clamps calendar-month limits correctly across month ends and leap years", () => {
@@ -48,29 +73,67 @@ test("clamps calendar-month limits correctly across month ends and leap years", 
     monthStart: "2026-12-01",
     nextMonthStart: "2027-01-01"
   });
+  const maximumDate = addMonthsClamped("2026-01-30", BOOKING_RULES.maxAdvanceMonths);
   assert.equal(
-    validateBookingDateTime("2026-02-27", "10:00", "10:30", "2026-01-30 07:00:00").date,
-    "2026-02-27"
+    validateBookingDateTime(maximumDate, "10:00", "10:30", "2026-01-30 07:00:00").date,
+    maximumDate
   );
+  const dateAfterMaximum = new Date(`${maximumDate}T00:00:00Z`);
+  dateAfterMaximum.setUTCDate(dateAfterMaximum.getUTCDate() + 1);
   assert.throws(
-    () => validateBookingDateTime("2026-03-01", "10:00", "10:30", "2026-01-30 07:00:00"),
+    () => validateBookingDateTime(
+      dateAfterMaximum.toISOString().slice(0, 10),
+      "10:00",
+      "10:30",
+      "2026-01-30 07:00:00"
+    ),
     /ล่วงหน้า/
   );
 });
 
-test("accepts 30, 60 and 120 minutes and rejects invalid durations and ordering", () => {
-  assert.equal(validBooking("2026-01-30", "10:00", "10:30").duration, 30);
-  assert.equal(validBooking("2026-01-30", "10:00", "11:00").duration, 60);
-  assert.equal(validBooking("2026-01-30", "10:00", "12:00").duration, 120);
+test("accepts durations up to the configured maximum and rejects invalid durations and ordering", () => {
+  const start = BOOKING_RULES.openTime;
+  const startMinutes = getMinutes(start);
+  const validEnd = formatTime(startMinutes + MAX_BOOKING_MINUTES);
+  const invalidEnd = formatTime(
+    startMinutes + MAX_BOOKING_MINUTES + BOOKING_INTERVAL_MINUTES
+  );
+  const minimumEnd = formatTime(startMinutes + MIN_BOOKING_MINUTES);
+
+  assert.equal(
+    validBooking("2026-01-30", start, minimumEnd).duration,
+    MIN_BOOKING_MINUTES
+  );
+  assert.equal(
+    validBooking("2026-01-30", start, validEnd).duration,
+    MAX_BOOKING_MINUTES
+  );
+  assert.throws(
+    () => validBooking("2026-01-30", start, invalidEnd),
+    /ระยะเวลาจองต้องอยู่ระหว่าง/
+  );
   assert.equal(
     validateBookingDateTime("2026-01-30", "10:00:30", "10:30:30", NOW).duration,
-    30
+    BOOKING_INTERVAL_MINUTES
   );
-  assert.throws(() => validBooking("2026-01-30", "10:00", "10:29"), /ระยะเวลา/);
-  assert.throws(() => validBooking("2026-01-30", "10:00", "12:01"), /ระยะเวลา/);
+  assert.throws(
+    () => validBooking("2026-01-30", start, formatTime(startMinutes + MIN_BOOKING_MINUTES - 1)),
+    /ระยะเวลา/
+  );
+  assert.throws(
+    () => validBooking("2026-01-30", "10:00", "12:01"),
+    /ระยะเวลา|เวลาให้บริการ/
+  );
   assert.throws(() => validBooking("2026-01-30", "10:00", "10:00"), /เวลาให้บริการ/);
   assert.throws(() => validBooking("2026-01-30", "11:00", "10:30"), /เวลาให้บริการ/);
-  assert.throws(() => validBooking("2026-01-30", "10:00", "10:45"), /ระยะเวลา/);
+  assert.throws(
+    () => validBooking(
+      "2026-01-30",
+      "10:00",
+      formatTime(getMinutes("10:00") + BOOKING_INTERVAL_MINUTES + 15)
+    ),
+    /ระยะเวลา/
+  );
   assert.throws(
     () => validateBookingDateTime("2026-01-30", "10:00:30", "10:30:00", NOW),
     /ระยะเวลา/
@@ -93,14 +156,15 @@ test("counts every quota status including no_show, excluding cancelled, within c
 
   assert.equal(calculateMonthlyUsageMinutes(bookings, "2026-12"), 240);
   assert.equal(calculateMonthlyUsageMinutes([], "2026-12"), 0);
-  assert.deepEqual(summarizeBookingQuota(1170, 30), {
+  const remainingBeforeLimit = BOOKING_QUOTA_LIMIT_MINUTES - 30;
+  assert.deepEqual(summarizeBookingQuota(remainingBeforeLimit, 30), {
     limit_minutes: BOOKING_QUOTA_LIMIT_MINUTES,
-    used_minutes: 1200,
+    used_minutes: BOOKING_QUOTA_LIMIT_MINUTES,
     remaining_minutes: 0,
     exceeded: false
   });
-  assert.equal(summarizeBookingQuota(1200, 30).exceeded, true);
-  assert.equal(summarizeBookingQuota(1140, 60).exceeded, false);
+  assert.equal(summarizeBookingQuota(BOOKING_QUOTA_LIMIT_MINUTES, 30).exceeded, true);
+  assert.equal(summarizeBookingQuota(BOOKING_QUOTA_LIMIT_MINUTES - 60, 60).exceeded, false);
 });
 
 test("quota status rules are shared by student and teacher booking roles", () => {

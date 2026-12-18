@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import "../../css/admin/admin_accounts.css";
 import API_BASE_URL from "../../services/api";
+import useBookingRules from "../../hooks/useBookingRules";
 
 const ROLE_LABELS = {
   student: "นักศึกษา",
@@ -102,6 +103,7 @@ function getBookingStatusLabel(status) {
 
 export default function AdminAccounts() {
   const navigate = useNavigate();
+  const { rules: bookingRules, error: bookingRulesError } = useBookingRules();
 
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -317,7 +319,7 @@ const summary = useMemo(() => {
           result.message ||
           (suspended
             ? `บัญชี ${getDisplayName(user)} สามารถเข้าใช้งานได้ตามปกติแล้ว`
-            : `บัญชี ${getDisplayName(user)} ถูกระงับเป็นเวลา 14 วัน`),
+            : `บัญชี ${getDisplayName(user)} ถูกระงับเป็นเวลา ${bookingRules?.suspensionDays ?? "..."} วัน`),
       });
 
       await loadUsers();
@@ -382,6 +384,11 @@ const summary = useMemo(() => {
         {error && (
           <div className="admin-accounts-alert error" role="alert">
             {error}
+          </div>
+        )}
+        {bookingRulesError && (
+          <div className="admin-accounts-alert error" role="alert">
+            {bookingRulesError}
           </div>
         )}
 
@@ -776,7 +783,7 @@ const summary = useMemo(() => {
                     ? "กำลังดำเนินการ..."
                     : isSuspended(selectedUser)
                       ? "ปลดระงับบัญชี"
-                      : "ระงับบัญชี 14 วัน"}
+                      : `ระงับบัญชี ${bookingRules?.suspensionDays ?? "..."} วัน`}
                 </button>
               )}
 
@@ -825,7 +832,7 @@ const summary = useMemo(() => {
             <p className="admin-accounts-confirm-description">
               {isSuspended(pendingSuspensionUser)
                 ? "คุณต้องการปลดระงับบัญชีผู้ใช้นี้ใช่หรือไม่?"
-                : "คุณต้องการระงับบัญชีผู้ใช้นี้เป็นเวลา 14 วันใช่หรือไม่?"}
+                : `คุณต้องการระงับบัญชีผู้ใช้นี้เป็นเวลา ${bookingRules?.suspensionDays ?? "..."} วันใช่หรือไม่?`}
             </p>
 
             <div className="admin-accounts-confirm-user">
@@ -835,7 +842,7 @@ const summary = useMemo(() => {
                 {pendingSuspensionUser.tu_id || pendingSuspensionUser.username || "-"}
               </small>
               {!isSuspended(pendingSuspensionUser) && (
-                <p>ระยะเวลาระงับบัญชี <strong>14 วัน</strong></p>
+                <p>ระยะเวลาระงับบัญชี <strong>{bookingRules?.suspensionDays ?? "..."} วัน</strong></p>
               )}
             </div>
 

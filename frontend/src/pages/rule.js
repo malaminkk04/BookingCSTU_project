@@ -1,7 +1,14 @@
 import Navbar from "../components/navbar";
 import "../css/rule.css";
+import useBookingRules, {
+  formatDurationMinutes,
+  formatWeekdays,
+} from "../hooks/useBookingRules";
 
 function Rule() {
+  const { rules, error } = useBookingRules();
+  const serviceDays = rules ? formatWeekdays(rules.allowedWeekdays) : "กำลังโหลด...";
+
   return (
     <div className="rule-page">
       <Navbar />
@@ -15,6 +22,7 @@ function Rule() {
             เพื่อให้ทุกคนสามารถใช้พื้นที่ร่วมกันได้อย่างเหมาะสม
           </p>
         </section>
+        {error && <p role="alert">{error}</p>}
 
         <section className="rule-content">
           <div className="rule-heading">
@@ -31,12 +39,21 @@ function Rule() {
               <div>
                 <h3>วันและเวลาที่เปิดให้จอง</h3>
                 <p>
-                  จองได้วันจันทร์ถึงวันศุกร์ เวลา 08:00–16:00 น.
-                  และจองล่วงหน้าได้ไม่เกิน 1 เดือน
+                  {rules
+                    ? `จองได้${serviceDays} เวลา ${rules.openTime}–${rules.closeTime} น. และจองล่วงหน้าได้ไม่เกิน ${rules.maxAdvanceMonths} เดือน`
+                    : "กำลังโหลดเงื่อนไขการจอง..."}
                 </p>
                 <ul className="rule-sublist">
-                  <li>ระยะเวลาจองอย่างน้อย 30 นาที และสูงสุด 2 ชั่วโมงต่อครั้ง</li>
-                  <li>จองได้ไม่เกิน 20 ชั่วโมงต่อเดือน</li>
+                  <li>
+                    {rules
+                      ? `ระยะเวลาจองอย่างน้อย ${formatDurationMinutes(rules.minBookingMinutes)} และสูงสุด ${formatDurationMinutes(rules.maxBookingMinutes)} ต่อครั้ง โดยเพิ่มครั้งละ ${formatDurationMinutes(rules.bookingIntervalMinutes)}`
+                      : "กำลังโหลดระยะเวลาจอง..."}
+                  </li>
+                  <li>
+                    {rules
+                      ? `จองได้ไม่เกิน ${rules.quotaMinutes / 60} ชั่วโมงต่อเดือน`
+                      : "กำลังโหลดโควตาจอง..."}
+                  </li>
                 </ul>
               </div>
             </article>
@@ -77,8 +94,9 @@ function Rule() {
               <div>
                 <h3>ยืนยันการเข้าใช้งานห้อง</h3>
                 <p>
-                  ผู้จองต้องเช็กอินในวันที่จอง ตั้งแต่ก่อนเวลาเริ่มจอง 15 นาที จนถึง
-                  หลังเวลาเริ่ม 15 นาที
+                  {rules
+                    ? `ผู้จองต้องเช็กอินในวันที่จอง ตั้งแต่ก่อนเวลาเริ่มจอง ${rules.checkInGraceMinutes} นาที จนถึงหลังเวลาเริ่ม ${rules.checkInGraceMinutes} นาที`
+                    : "กำลังโหลดเงื่อนไขเช็กอิน..."}
                 </p>
 
                
@@ -91,7 +109,7 @@ function Rule() {
                 <h3>ยกเลิกการจองล่วงหน้า</h3>
                 <p>
                   หากไม่ต้องการใช้ห้องแล้ว กรุณายกเลิกการจองล่วงหน้า
-                  อย่างน้อย 30 นาทีก่อนเวลาเริ่มจอง
+                  อย่างน้อย {rules ? rules.cancelLimitMinutes : "..."} นาทีก่อนเวลาเริ่มจอง
                 </p>
               </div>
             </article>
@@ -111,8 +129,10 @@ function Rule() {
               <div>
                 <h3>การระงับสิทธิ์การจอง</h3>
                 <p>
-                  เมื่อมีสถานะ ไม่มาใช้งาน เกิน 2 ครั้ง
-                  จะถูกระงับสิทธิ์การจองห้องเป็นเวลา 14 วัน
+                  เมื่อมีสถานะ ไม่มาใช้งาน เกิน{" "}
+                  {rules ? rules.noShowsBeforeSuspension : "..."} ครั้ง
+                  จะถูกระงับสิทธิ์การจองห้องเป็นเวลา{" "}
+                  {rules ? rules.suspensionDays : "..."} วัน
                 </p>
               </div>
             </article>

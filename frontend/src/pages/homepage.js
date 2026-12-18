@@ -4,13 +4,13 @@ import "../css/homepage.css";
 import Navbar from "../components/navbar";
 import API_BASE_URL, { getApiAssetUrl } from "../services/api";
 import RoomImage from "../components/RoomImage";
+import useBookingRules, {
+  formatDurationMinutes,
+  formatWeekdays,
+} from "../hooks/useBookingRules";
 
 const STORAGE_USER_KEY = "user";
 const STORAGE_TOKEN_KEY = "token";
-
-// ตรวจวันปลดระงับ
-const SUSPENSION_MESSAGE =
-  "บัญชีของคุณถูกระงับการจองชั่วคราว 2 สัปดาห์ เนื่องจากไม่มาใช้งานเกิน 2 ครั้ง";
 
 function localISODate(date = new Date()) {
   return [
@@ -72,33 +72,27 @@ function isAccountSuspended(suspendedValue) {
   );
 }
 
-function getMaxBookingDate() {
+function getMaxBookingDate(maxAdvanceMonths) {
   const today = getBangkokDate();
   const [year, month, day] = today.split("-").map(Number);
 
-  const nextMonth = new Date(Date.UTC(year, month, 1));
+  const targetMonth = new Date(
+    Date.UTC(year, month - 1 + maxAdvanceMonths, 1)
+  );
 
-  const lastDayOfNextMonth = new Date(
+  const lastDayOfTargetMonth = new Date(
     Date.UTC(
-      nextMonth.getUTCFullYear(),
-      nextMonth.getUTCMonth() + 1,
+      targetMonth.getUTCFullYear(),
+      targetMonth.getUTCMonth() + 1,
       0
     )
   ).getUTCDate();
 
   return [
-    nextMonth.getUTCFullYear(),
-    String(nextMonth.getUTCMonth() + 1).padStart(2, "0"),
-    String(Math.min(day, lastDayOfNextMonth)).padStart(2, "0"),
+    targetMonth.getUTCFullYear(),
+    String(targetMonth.getUTCMonth() + 1).padStart(2, "0"),
+    String(Math.min(day, lastDayOfTargetMonth)).padStart(2, "0"),
   ].join("-");
-}
-
-function isWeekendDate(value) {
-  if (!value) return false;
-
-  const day = new Date(`${value}T00:00:00Z`).getUTCDay();
-
-  return day === 0 || day === 6;
 }
 
 function formatMonthKey(year, month) {
@@ -122,6 +116,8 @@ function WeekdayDatePicker({
   value,
   minDate,
   maxDate,
+  rules,
+  disabled = false,
   onChange,
 }) {
   const [isOpen, setIsOpen] = useState(false);
@@ -220,6 +216,7 @@ function WeekdayDatePicker({
         id={id}
         type="button"
         className="date-picker-trigger"
+        disabled={disabled}
         aria-haspopup="dialog"
         aria-expanded={isOpen}
         aria-controls={`${id}Calendar`}
@@ -301,7 +298,9 @@ function WeekdayDatePicker({
                     const isDisabled =
                       date < minDate ||
                       date > maxDate ||
-                      isWeekendDate(date);
+                      !rules.allowedWeekdays.includes(
+                        new Date(`${date}T00:00:00Z`).getUTCDay()
+                      );
 
                     return (
                       <td key={dayIndex}>
@@ -412,33 +411,49 @@ function timeToMinutes(value) {
   return hours * 60 + minutes;
 }
 
-function makeBookingTimes() {
-  return Array.from({ length: 33 }, (_, index) => {
-    const value = 8 * 60 + index * 15;
+function makeBookingTimes(rules) {
+  const openingMinutes = timeToMinutes(rules.openTime);
+  const closingMinutes = timeToMinutes(rules.closeTime);
+  const slots = [];
 
-    return `${String(Math.floor(value / 60)).padStart(2, "0")}:${String(
-      value % 60
-    ).padStart(2, "0")}`;
-  });
+  for (
+    let value = openingMinutes;
+    value <= closingMinutes;
+    value += rules.timeSlotIntervalMinutes
+  ) {
+    slots.push(
+      `${String(Math.floor(value / 60)).padStart(2, "0")}:${String(
+        value % 60
+      ).padStart(2, "0")}`
+    );
+  }
+
+  return slots;
 }
 
-function getAvailableStartTimes(date) {
+function getAvailableStartTimes(date, rules) {
+  if (!rules) return [];
+
   const now = getBangkokDateTime();
   const today = now.slice(0, 10);
 
   if (
     !date ||
     date < today ||
-    date > getMaxBookingDate() ||
-    isWeekendDate(date)
+    date > getMaxBookingDate(rules.maxAdvanceMonths) ||
+    !rules.allowedWeekdays.includes(
+      new Date(`${date}T00:00:00Z`).getUTCDay()
+    )
   ) {
     return [];
   }
 
-  return makeBookingTimes().filter((time) => {
+  const closingMinutes = timeToMinutes(rules.closeTime);
+
+  return makeBookingTimes(rules).filter((time) => {
     const minutes = timeToMinutes(time);
 
-    if (minutes >= 16 * 60) return false;
+    if (minutes >= closingMinutes) return false;
 
     if (date === today) {
       return `${date} ${time}:00` > now;
@@ -448,24 +463,27 @@ function getAvailableStartTimes(date) {
   });
 }
 
-function getAvailableEndTimes(date, startTime) {
+function getAvailableEndTimes(date, startTime, rules) {
+  if (!rules) return [];
+
   const startMinutes = timeToMinutes(startTime);
   const now = getBangkokDateTime();
   const today = now.slice(0, 10);
+  const closingMinutes = timeToMinutes(rules.closeTime);
 
-  return makeBookingTimes().filter((time) => {
+  return makeBookingTimes(rules).filter((time) => {
     const endMinutes = timeToMinutes(time);
     const duration = endMinutes - startMinutes;
 
     if (
-      duration < 30 ||
-      duration > 120 ||
-      duration % 30 !== 0
+      duration < rules.minBookingMinutes ||
+      duration > rules.maxBookingMinutes ||
+      duration % rules.bookingIntervalMinutes !== 0
     ) {
       return false;
     }
 
-    if (endMinutes > 16 * 60) {
+    if (endMinutes > closingMinutes) {
       return false;
     }
 
@@ -477,16 +495,16 @@ function getAvailableEndTimes(date, startTime) {
   });
 }
 
-function getTimelineSegment(booking) {
-  const openMinutes = 8 * 60;
-  const closeMinutes = 16 * 60;
+function getTimelineSegment(booking, rules) {
+  const openMinutes = timeToMinutes(rules.openTime);
+  const closeMinutes = timeToMinutes(rules.closeTime);
 
   const startMinutes = timeToMinutes(
-    booking.start_time || "08:00"
+    booking.start_time || rules.openTime
   );
 
   const endMinutes = timeToMinutes(
-    booking.end_time || "08:00"
+    booking.end_time || rules.openTime
   );
 
   const start = Math.max(
@@ -511,6 +529,7 @@ function getTimelineSegment(booking) {
 
 function Homepage() {
   const navigate = useNavigate();
+  const { rules: bookingRules, error: bookingRulesError } = useBookingRules();
 
   const [user, setUser] = useState(null);
   const [showSuspensionPopup, setShowSuspensionPopup] = useState(false);
@@ -529,13 +548,16 @@ function Homepage() {
 
   const [selectedRoom, setSelectedRoom] = useState(null);
   const [bookingDate, setBookingDate] = useState(getBangkokDate());
-  const [startTime, setStartTime] = useState("08:00");
-  const [endTime, setEndTime] = useState("09:00");
+  const [startTime, setStartTime] = useState("");
+  const [endTime, setEndTime] = useState("");
   const [purpose, setPurpose] = useState("");
   const [bookingError, setBookingError] = useState("");
   const [saving, setSaving] = useState(false);
   const [showBookingSuccess, setShowBookingSuccess] = useState(false);
   const [clockTick, setClockTick] = useState(0);
+  const suspensionMessage = bookingRules
+    ? `บัญชีของคุณถูกระงับการจองชั่วคราว ${bookingRules.suspensionDays} วัน เนื่องจากไม่มาใช้งานเกิน ${bookingRules.noShowsBeforeSuspension} ครั้ง`
+    : "บัญชีของคุณถูกระงับการจองชั่วคราว";
 
   const expireSession = useCallback(() => {
     localStorage.removeItem(STORAGE_USER_KEY);
@@ -554,13 +576,13 @@ function Homepage() {
   }, []);
 
   const availableStartTimes = useMemo(
-    () => getAvailableStartTimes(bookingDate),
-    [bookingDate, clockTick]
+    () => getAvailableStartTimes(bookingDate, bookingRules),
+    [bookingDate, bookingRules, clockTick]
   );
 
   const availableEndTimes = useMemo(
-    () => getAvailableEndTimes(bookingDate, startTime),
-    [bookingDate, startTime, clockTick]
+    () => getAvailableEndTimes(bookingDate, startTime, bookingRules),
+    [bookingDate, startTime, bookingRules, clockTick]
   );
 
   // ตรวจสอบข้อมูลผู้ใช้จาก Local Storage
@@ -769,7 +791,8 @@ function Homepage() {
 
     const endOptions = getAvailableEndTimes(
       bookingDate,
-      validStart
+      validStart,
+      bookingRules
     );
 
     const validEnd = endOptions.includes(endTime)
@@ -786,6 +809,7 @@ function Homepage() {
   }, [
     selectedRoom,
     bookingDate,
+    bookingRules,
     availableStartTimes,
     startTime,
     endTime,
@@ -827,10 +851,14 @@ function Homepage() {
 
   // เปิดหน้าต่างจอง
   function openBooking(room) {
+    if (!bookingRules) return;
+
     const date = dateFilter || getBangkokDate();
-    const starts = getAvailableStartTimes(date);
+    const starts = getAvailableStartTimes(date, bookingRules);
     const start = starts[0] || "";
-    const ends = start ? getAvailableEndTimes(date, start) : [];
+    const ends = start
+      ? getAvailableEndTimes(date, start, bookingRules)
+      : [];
     const end = ends[0] || "";
 
     setSelectedRoom(room);
@@ -866,6 +894,13 @@ function Homepage() {
   function handleBookingDateChange(value) {
     setBookingDate(value);
 
+    if (!bookingRules) {
+      setBookingError(
+        bookingRulesError || "กำลังโหลดเงื่อนไขการจอง กรุณาลองอีกครั้ง"
+      );
+      return;
+    }
+
     if (!value) {
       setBookingError("กรุณาเลือกวันที่จอง");
       return;
@@ -876,19 +911,14 @@ function Homepage() {
       return;
     }
 
-    if (value > getMaxBookingDate()) {
-      setBookingError("สามารถจองล่วงหน้าได้ไม่เกิน 1 เดือน");
-      return;
-    }
-
-    if (isWeekendDate(value)) {
+    if (value > getMaxBookingDate(bookingRules.maxAdvanceMonths)) {
       setBookingError(
-        "ไม่สามารถจองห้องในวันเสาร์–อาทิตย์ได้ กรุณาเลือกวันจันทร์–ศุกร์"
+        `สามารถจองล่วงหน้าได้ไม่เกิน ${bookingRules.maxAdvanceMonths} เดือน`
       );
       return;
     }
 
-    const starts = getAvailableStartTimes(value);
+    const starts = getAvailableStartTimes(value, bookingRules);
 
     if (starts.length === 0) {
       setBookingError(
@@ -898,7 +928,7 @@ function Homepage() {
     }
 
     const start = starts[0];
-    const ends = getAvailableEndTimes(value, start);
+    const ends = getAvailableEndTimes(value, start, bookingRules);
 
     setStartTime(start);
     setEndTime(ends[0] || "");
@@ -909,7 +939,7 @@ function Homepage() {
   function updateStartTime(value) {
     setStartTime(value);
 
-    const ends = getAvailableEndTimes(bookingDate, value);
+    const ends = getAvailableEndTimes(bookingDate, value, bookingRules);
     const nextEnd = ends.includes(endTime) ? endTime : ends[0];
 
     setEndTime(nextEnd || "");
@@ -927,6 +957,13 @@ function Homepage() {
     event.preventDefault();
 
     if (saving) return;
+
+    if (!bookingRules) {
+      setBookingError(
+        bookingRulesError || "กำลังโหลดเงื่อนไขการจอง กรุณาลองอีกครั้ง"
+      );
+      return;
+    }
 
     if (!user?.user_id || !selectedRoom) {
       setBookingError(
@@ -946,14 +983,9 @@ function Homepage() {
       return;
     }
 
-    if (bookingDate > getMaxBookingDate()) {
-      setBookingError("สามารถจองล่วงหน้าได้ไม่เกิน 1 เดือน");
-      return;
-    }
-
-    if (isWeekendDate(bookingDate)) {
+    if (bookingDate > getMaxBookingDate(bookingRules.maxAdvanceMonths)) {
       setBookingError(
-        "ไม่สามารถจองห้องในวันเสาร์–อาทิตย์ได้ กรุณาเลือกวันจันทร์–ศุกร์"
+        `สามารถจองล่วงหน้าได้ไม่เกิน ${bookingRules.maxAdvanceMonths} เดือน`
       );
       return;
     }
@@ -977,18 +1009,23 @@ function Homepage() {
     const end = timeToMinutes(endTime);
     const duration = end - start;
 
-    if (start < 8 * 60 || end > 16 * 60) {
-      setBookingError("สามารถจองได้เฉพาะเวลา 08:00–16:00 น.");
+    if (
+      start < timeToMinutes(bookingRules.openTime) ||
+      end > timeToMinutes(bookingRules.closeTime)
+    ) {
+      setBookingError(
+        `สามารถจองได้เฉพาะเวลา ${bookingRules.openTime}–${bookingRules.closeTime} น.`
+      );
       return;
     }
 
     if (
-      duration < 30 ||
-      duration > 120 ||
-      duration % 30 !== 0
+      duration < bookingRules.minBookingMinutes ||
+      duration > bookingRules.maxBookingMinutes ||
+      duration % bookingRules.bookingIntervalMinutes !== 0
     ) {
       setBookingError(
-        "ระยะเวลาจองต้องอยู่ระหว่าง 30 นาที–2 ชั่วโมง โดยเพิ่มครั้งละ 30 นาที"
+        `ระยะเวลาจองต้องอยู่ระหว่าง ${formatDurationMinutes(bookingRules.minBookingMinutes)}–${formatDurationMinutes(bookingRules.maxBookingMinutes)} โดยเพิ่มครั้งละ ${formatDurationMinutes(bookingRules.bookingIntervalMinutes)}`
       );
       return;
     }
@@ -1138,7 +1175,13 @@ function Homepage() {
               label="เลือกวันที่ต้องการจอง"
               value={dateFilter}
               minDate={getBangkokDate()}
-              maxDate={getMaxBookingDate()}
+              maxDate={
+                bookingRules
+                  ? getMaxBookingDate(bookingRules.maxAdvanceMonths)
+                  : getBangkokDate()
+              }
+              rules={bookingRules}
+              disabled={!bookingRules}
               onChange={setDateFilter}
             />
           </div>
@@ -1190,6 +1233,11 @@ function Homepage() {
         >
           {roomStatus.message}
         </div>
+        {bookingRulesError && (
+          <p className="error-message" role="alert">
+            {bookingRulesError}
+          </p>
+        )}
 
         {/* รายการห้อง */}
         <div id="roomList" className="room-list">
@@ -1242,7 +1290,11 @@ function Homepage() {
                     <div className="room-hours">
                       <div className="room-hours-heading">
                         <span>เวลาให้บริการ</span>
-                        <strong>08:00–16:00 น.</strong>
+                        <strong>
+                          {bookingRules
+                            ? `${bookingRules.openTime}–${bookingRules.closeTime} น.`
+                            : "กำลังโหลด..."}
+                        </strong>
                       </div>
 
                       <div
@@ -1256,7 +1308,11 @@ function Homepage() {
                           <span
                             key={`${booking.start_time}-${booking.end_time}-${index}`}
                             className="room-timeline-booked"
-                            style={getTimelineSegment(booking)}
+                            style={
+                              bookingRules
+                                ? getTimelineSegment(booking, bookingRules)
+                                : undefined
+                            }
                             title={`ถูกจอง ${booking.start_time}–${booking.end_time}`}
                           />
                         ))}
@@ -1266,19 +1322,25 @@ function Homepage() {
                         className="room-timeline-labels"
                         aria-hidden="true"
                       >
-                        {[
-                          "08",
-                          "09",
-                          "10",
-                          "11",
-                          "12",
-                          "13",
-                          "14",
-                          "15",
-                          "16",
-                        ].map((hour) => (
+                        {bookingRules &&
+                          Array.from(
+                            {
+                              length:
+                                timeToMinutes(bookingRules.closeTime) / 60 -
+                                Math.ceil(
+                                  timeToMinutes(bookingRules.openTime) / 60
+                                ) +
+                                1,
+                            },
+                            (_, index) =>
+                              String(
+                                Math.ceil(
+                                  timeToMinutes(bookingRules.openTime) / 60
+                                ) + index
+                              ).padStart(2, "0")
+                          ).map((hour) => (
                           <span key={hour}>{hour}:00</span>
-                        ))}
+                          ))}
                       </div>
 
                       <div className="room-timeline-legend">
@@ -1291,6 +1353,7 @@ function Homepage() {
                     <button
                       type="button"
                       className="button button-primary button-full book-room-button"
+                      disabled={!bookingRules}
                       onClick={() => openBooking(room)}
                     >
                       จองห้องนี้ <span aria-hidden="true">→</span>
@@ -1338,7 +1401,7 @@ function Homepage() {
               บัญชีถูกระงับการจอง
             </h2>
 
-            <p>{SUSPENSION_MESSAGE}</p>
+            <p>{suspensionMessage}</p>
 
             <div className="suspension-modal-status">
               <span>สถานะบัญชี</span>
@@ -1475,7 +1538,13 @@ function Homepage() {
                   label="เลือกวันที่จอง"
                   value={bookingDate}
                   minDate={getBangkokDate()}
-                  maxDate={getMaxBookingDate()}
+                  maxDate={
+                    bookingRules
+                      ? getMaxBookingDate(bookingRules.maxAdvanceMonths)
+                      : getBangkokDate()
+                  }
+                  rules={bookingRules}
+                  disabled={!bookingRules}
                   onChange={handleBookingDateChange}
                 />
               </div>
@@ -1646,8 +1715,9 @@ function Homepage() {
 
               {/* ข้อกำหนด */}
               <p className="form-note">
-                เปิดให้บริการวันจันทร์–ศุกร์ เวลา 08:00–16:00 น.
-                โดยสามารถจองได้รอบละ 30 นาที–2 ชั่วโมง
+                {bookingRules
+                  ? `เปิดให้บริการ${formatWeekdays(bookingRules.allowedWeekdays)} เวลา ${bookingRules.openTime}–${bookingRules.closeTime} น. โดยสามารถจองได้รอบละ ${formatDurationMinutes(bookingRules.minBookingMinutes)}–${formatDurationMinutes(bookingRules.maxBookingMinutes)}`
+                  : bookingRulesError || "กำลังโหลดเงื่อนไขการจอง..."}
               </p>
 
               {/* โควตา */}

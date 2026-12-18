@@ -1,7 +1,20 @@
 import Navbar from "../components/navbar";
 import "../css/Guide.css";
+import useBookingRules, {
+  formatDurationMinutes,
+  formatWeekdays,
+} from "../hooks/useBookingRules";
 
 function Guide() {
+  const { rules, error } = useBookingRules();
+  const serviceDays = rules ? formatWeekdays(rules.allowedWeekdays) : "กำลังโหลด...";
+  const serviceHours = rules
+    ? `${rules.openTime}–${rules.closeTime} น.`
+    : "กำลังโหลด...";
+  const bookingDuration = rules
+    ? `สูงสุด ${formatDurationMinutes(rules.maxBookingMinutes)} ต่อครั้ง`
+    : "กำลังโหลด...";
+
   return (
     <div className="guide-page">
       <Navbar />
@@ -18,26 +31,35 @@ function Guide() {
             คณะวิทยาศาสตร์และเทคโนโลยี มหาวิทยาลัยธรรมศาสตร์ ศูนย์รังสิต
           </p>
         </section>
+        {error && <p role="alert">{error}</p>}
         <section className="guide-summary">
           <article className="guide-summary-card">
             <span className="guide-card-icon">📅</span>
             <h3>วันและเวลา</h3>
-            <p>วันจันทร์–ศุกร์</p>
-            <p>08:00–16:00 น.</p>
+            <p>{serviceDays}</p>
+            <p>{serviceHours}</p>
           </article>
 
           <article className="guide-summary-card">
             <span className="guide-card-icon">⏱️</span>
             <h3>ระยะเวลาจอง</h3>
-            <p>อย่างน้อย 30 นาที</p>
-            <p>สูงสุด 2 ชั่วโมงต่อครั้ง</p>
+            <p>
+              {rules
+                ? `อย่างน้อย ${formatDurationMinutes(rules.minBookingMinutes)}`
+                : "กำลังโหลด..."}
+            </p>
+            <p>{bookingDuration}</p>
           </article>
 
           <article className="guide-summary-card">
             <span className="guide-card-icon">📍</span>
             <h3>การเช็กอิน</h3>
             <p>ต้องอยู่ห่างจากห้อง</p>
-            <p>ไม่เกิน 500 เมตร</p>
+            <p>
+              {rules
+                ? `ไม่เกิน ${rules.checkInRadiusMeters} เมตร`
+                : "กำลังโหลด..."}
+            </p>
           </article>
         </section>
 
@@ -108,9 +130,23 @@ function Guide() {
           </div>
 
           <ul className="guide-rule-list">
-            <li>สามารถจองได้วันจันทร์–ศุกร์ ยกเว้นวันหยุดราชการ</li>
-            <li>เวลาให้บริการ 08:00–16:00 น.</li>
-            <li>ระยะเวลาการจองขั้นต่ำ 30 นาที และสูงสุด 2 ชั่วโมงต่อครั้ง</li>
+            <li>สามารถจองวันจันทร์-ศุกร์</li>
+            <li>เวลาให้บริการ {serviceHours}</li>
+            <li>
+              {rules
+                ? `ระยะเวลาการจองขั้นต่ำ ${formatDurationMinutes(rules.minBookingMinutes)} และ${bookingDuration}`
+                : "กำลังโหลดเงื่อนไขระยะเวลาจอง..."}
+            </li>
+            <li>
+              {rules
+                ? `จองได้ ${serviceDays} และจองล่วงหน้าได้ไม่เกิน ${rules.maxAdvanceMonths} เดือน`
+                : "กำลังโหลดเงื่อนไขวันจอง..."}
+            </li>
+            <li>
+              {rules
+                ? `จองได้ไม่เกิน ${rules.quotaMinutes / 60} ชั่วโมงต่อเดือน`
+                : "กำลังโหลดโควตาจอง..."}
+            </li>
             <li>ต้องเลือกช่วงเวลาที่ห้องว่างและไม่ทับซ้อนกับการจองอื่น</li>
             <li>ควรตรวจสอบวันที่และเวลาก่อนยืนยันการจอง</li>
           </ul>
@@ -129,10 +165,17 @@ function Guide() {
             <h3>ขั้นตอนการเช็กอิน</h3>
             <ol>
               <li>เดินทางไปยังบริเวณห้องประชุมที่จองไว้</li>
-              <li>ตรวจสอบว่าอุปกรณ์ของคุณอยู่ห่างจากห้องไม่เกิน 500 เมตร</li>
+              <li>
+                ตรวจสอบว่าอุปกรณ์ของคุณอยู่ห่างจากห้องไม่เกิน{" "}
+                {rules ? rules.checkInRadiusMeters : "..."} เมตร
+              </li>
               <li>เปิดเมนู MY BOOKING</li>
               <li>เลือกการจองที่ต้องการ แล้วกดปุ่ม “Check-in”</li>
-              <li>ดำเนินการก่อนเวลาเริ่มจอง หรือภายใน 15 นาทีหลังเวลาเริ่มจอง</li>
+              <li>
+                {rules
+                  ? `ดำเนินการตั้งแต่ ${rules.checkInGraceMinutes} นาทีก่อนเวลาเริ่ม ถึง ${rules.checkInGraceMinutes} นาทีหลังเวลาเริ่มจอง`
+                  : "กำลังโหลดเงื่อนไขเช็กอิน..."}
+              </li>
             </ol>
           </div>
 
@@ -160,7 +203,8 @@ function Guide() {
           </div>
 
           <p className="guide-warning">
-            ต้องยกเลิกก่อนเวลาเริ่มจองอย่างน้อย 30 นาที
+            ต้องยกเลิกก่อนเวลาเริ่มจองอย่างน้อย{" "}
+            {rules ? rules.cancelLimitMinutes : "..."} นาที
             ทั้งนี้ให้เป็นไปตามสถานะและเงื่อนไขที่ระบบกำหนด
           </p>
         </section>
@@ -171,8 +215,10 @@ function Guide() {
             <li>โปรดเช็กอินทุกครั้งเมื่อเดินทางมาถึงห้องประชุม</li>
             <li>การไม่เข้าใช้งานหรือไม่เช็กอินอาจทำให้เสียสิทธิ์การจอง</li>
             <li>
-              ตามเงื่อนไขที่กำหนด หากไม่เข้าใช้งานห้องตามการจอง 2 ครั้ง
-              อาจถูกระงับสิทธิ์การจองเป็นเวลา 14 วัน
+              ตามเงื่อนไขที่กำหนด หากไม่เข้าใช้งานห้องตามการจอง{" "}
+              {rules ? rules.noShowsBeforeSuspension : "..."} ครั้ง
+              อาจถูกระงับสิทธิ์การจองเป็นเวลา{" "}
+              {rules ? rules.suspensionDays : "..."} วัน
             </li>
             <li>
               โปรดตรวจสอบรายละเอียดและสถานะการจองในเมนู MY BOOKING

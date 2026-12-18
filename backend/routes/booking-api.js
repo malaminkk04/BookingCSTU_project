@@ -1,13 +1,9 @@
 
 const express = require("express");
-const { isValidDate } = require("../utils/booking-rules");
-
-const CHECKIN_LOCATION = {
-  latitude: 14.0735763,
-  longitude: 100.606303
-};
-
-const CHECKIN_RADIUS_METERS = 500;
+const {
+  BOOKING_RULES,
+  isValidDate
+} = require("../utils/booking-rules");
 
 function calculateDistanceMeters(lat1, lon1, lat2, lon2) {
   const earthRadius = 6371000;
@@ -49,6 +45,10 @@ function createBookingRouter({
   submitRoomReview
 }) {
   const router = express.Router();
+
+  router.get("/booking-rules", (_req, res) => {
+    return res.json({ success: true, data: BOOKING_RULES });
+  });
 
   router.use(["/rooms", "/bookings"], authenticateSession);
 
@@ -528,16 +528,16 @@ function createBookingRouter({
       }
 
       const distance = calculateDistanceMeters(
-        CHECKIN_LOCATION.latitude,
-        CHECKIN_LOCATION.longitude,
+        BOOKING_RULES.checkInLocation.latitude,
+        BOOKING_RULES.checkInLocation.longitude,
         latitude,
         longitude
       );
 
-      if (distance > CHECKIN_RADIUS_METERS) {
+      if (distance > BOOKING_RULES.checkInRadiusMeters) {
         return res.status(400).json({
           success: false,
-          message: `คุณอยู่ห่างจากสถานที่เช็กอิน ${Math.round(distance)} เมตร ซึ่งเกินระยะที่กำหนด 500 เมตร`
+          message: `คุณอยู่ห่างจากสถานที่เช็กอิน ${Math.round(distance)} เมตร ซึ่งเกินระยะที่กำหนด ${BOOKING_RULES.checkInRadiusMeters} เมตร`
         });
       }
 

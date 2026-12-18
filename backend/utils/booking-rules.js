@@ -1,8 +1,40 @@
 const { BOOKING_QUOTA_STATUSES } = require("./booking-status");
 
-const BOOKING_QUOTA_LIMIT_MINUTES = 20 * 60; //1200minutes
+const OPEN_TIME = "08:00";
+const CLOSE_TIME = "16:00";
+const BOOKING_QUOTA_LIMIT_MINUTES = 20 * 60;
 const MIN_BOOKING_MINUTES = 30;
 const MAX_BOOKING_MINUTES = 120;
+const BOOKING_INTERVAL_MINUTES = 30;
+const TIME_SLOT_INTERVAL_MINUTES = 15;
+const MAX_ADVANCE_MONTHS = 1;
+const CANCEL_LIMIT_MINUTES = 30;
+const CHECK_IN_GRACE_MINUTES = 15;
+const NO_SHOWS_BEFORE_SUSPENSION = 2;
+const SUSPENSION_DAYS = 14;
+const CHECKIN_LOCATION = Object.freeze({
+  latitude: 14.0735763,
+  longitude: 100.606303
+});
+const CHECKIN_RADIUS_METERS = 500;
+
+const BOOKING_RULES = Object.freeze({
+  openTime: OPEN_TIME,
+  closeTime: CLOSE_TIME,
+  quotaMinutes: BOOKING_QUOTA_LIMIT_MINUTES,
+  minBookingMinutes: MIN_BOOKING_MINUTES,
+  maxBookingMinutes: MAX_BOOKING_MINUTES,
+  bookingIntervalMinutes: BOOKING_INTERVAL_MINUTES,
+  timeSlotIntervalMinutes: TIME_SLOT_INTERVAL_MINUTES,
+  maxAdvanceMonths: MAX_ADVANCE_MONTHS,
+  cancelLimitMinutes: CANCEL_LIMIT_MINUTES,
+  checkInGraceMinutes: CHECK_IN_GRACE_MINUTES,
+  noShowsBeforeSuspension: NO_SHOWS_BEFORE_SUSPENSION,
+  suspensionDays: SUSPENSION_DAYS,
+  checkInLocation: CHECKIN_LOCATION,
+  checkInRadiusMeters: CHECKIN_RADIUS_METERS,
+  allowedWeekdays: Object.freeze([1, 2, 3, 4, 5])
+});
 
 function normalizeDate(value) {
   if (value instanceof Date) {
@@ -27,11 +59,6 @@ function isValidDate(date) {
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date;
 }
 
-function isWeekday(date) {
-  const day = new Date(`${date}T00:00:00Z`).getUTCDay();
-  return day >= 1 && day <= 5;
-}
-
 function getMinutes(time) {
   const match = normalizeTime(time).match(/^(\d{2}):(\d{2}):(\d{2})$/);
   if (!match) return NaN;
@@ -43,9 +70,20 @@ function getMinutes(time) {
   return hour * 60 + minute + second / 60;
 }
 
-function addOneMonthClamped(dateString) {
+function formatDurationMinutes(minutes) {
+  const hours = Math.floor(minutes / 60);
+  const remainingMinutes = minutes % 60;
+  const parts = [];
+
+  if (hours > 0) parts.push(`${hours} ชั่วโมง`);
+  if (remainingMinutes > 0) parts.push(`${remainingMinutes} นาที`);
+
+  return parts.join(" ");
+}
+
+function addMonthsClamped(dateString, months = MAX_ADVANCE_MONTHS) {
   const [year, month, day] = dateString.split("-").map(Number);
-  const target = new Date(Date.UTC(year, month, 1));
+  const target = new Date(Date.UTC(year, month - 1 + months, 1));
   const lastDay = new Date(
     Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)
   ).getUTCDate();
@@ -63,12 +101,13 @@ function validateBookingDateTime(date, startTime, endTime, now) {
   if (!isValidDate(bookingDate)) throw new Error("วันที่จองไม่ถูกต้อง");
 
   const today = normalizeDate(now);
-  const maxBookingDate = addOneMonthClamped(today);
+  const maxBookingDate = addMonthsClamped(today, BOOKING_RULES.maxAdvanceMonths);
   if (bookingDate < today || bookingDate > maxBookingDate) {
-    throw new Error("สามารถจองล่วงหน้าได้ไม่เกิน 1 เดือน");
+    throw new Error(`สามารถจองล่วงหน้าได้ไม่เกิน ${BOOKING_RULES.maxAdvanceMonths} เดือน`);
   }
-  if (!isWeekday(bookingDate)) {
-    throw new Error("สามารถจองห้องได้เฉพาะวันจันทร์ถึงวันศุกร์");
+  const weekday = new Date(`${bookingDate}T00:00:00Z`).getUTCDay();
+  if (!BOOKING_RULES.allowedWeekdays.includes(weekday)) {
+    throw new Error("ไม่สามารถจองในวันที่เลือกได้");
   }
 
   const startMinutes = getMinutes(start);
@@ -76,17 +115,23 @@ function validateBookingDateTime(date, startTime, endTime, now) {
   if (!Number.isFinite(startMinutes) || !Number.isFinite(endMinutes)) {
     throw new Error("รูปแบบเวลาไม่ถูกต้อง");
   }
-  if (startMinutes < 8 * 60 || endMinutes > 16 * 60 || endMinutes <= startMinutes) {
-    throw new Error("เวลาให้บริการคือ 08:00–16:00 น.");
+  if (
+    startMinutes < getMinutes(OPEN_TIME) ||
+    endMinutes > getMinutes(CLOSE_TIME) ||
+    endMinutes <= startMinutes
+  ) {
+    throw new Error(`เวลาให้บริการคือ ${OPEN_TIME}–${CLOSE_TIME} น.`);
   }
 
   const duration = endMinutes - startMinutes;
   if (
     duration < MIN_BOOKING_MINUTES ||
     duration > MAX_BOOKING_MINUTES ||
-    duration % MIN_BOOKING_MINUTES !== 0
+    duration % BOOKING_INTERVAL_MINUTES !== 0
   ) {
-    throw new Error("ระยะเวลาจองต้องอยู่ระหว่าง 30 นาที–2 ชั่วโมง โดยเพิ่มครั้งละ 30 นาที");
+    throw new Error(
+      `ระยะเวลาจองต้องอยู่ระหว่าง ${formatDurationMinutes(MIN_BOOKING_MINUTES)}–${formatDurationMinutes(MAX_BOOKING_MINUTES)} โดยเพิ่มครั้งละ ${formatDurationMinutes(BOOKING_INTERVAL_MINUTES)}`
+    );
   }
 
   const nowDateTime = String(now || "").trim();
@@ -140,15 +185,28 @@ function calculateMonthlyUsageMinutes(bookings, month) {
 
 module.exports = {
   BOOKING_QUOTA_STATUSES,
+  BOOKING_RULES,
+  OPEN_TIME,
+  CLOSE_TIME,
   BOOKING_QUOTA_LIMIT_MINUTES,
   MIN_BOOKING_MINUTES,
   MAX_BOOKING_MINUTES,
+  BOOKING_INTERVAL_MINUTES,
+  TIME_SLOT_INTERVAL_MINUTES,
+  MAX_ADVANCE_MONTHS,
+  CANCEL_LIMIT_MINUTES,
+  CHECK_IN_GRACE_MINUTES,
+  NO_SHOWS_BEFORE_SUSPENSION,
+  SUSPENSION_DAYS,
+  CHECKIN_LOCATION,
+  CHECKIN_RADIUS_METERS,
   normalizeDate,
   normalizeTime,
   isValidDate,
-  isWeekday,
   getMinutes,
-  addOneMonthClamped,
+  formatDurationMinutes,
+  addMonthsClamped,
+  addOneMonthClamped: (dateString) => addMonthsClamped(dateString, 1),
   validateBookingDateTime,
   getMonthDateBounds,
   summarizeBookingQuota,

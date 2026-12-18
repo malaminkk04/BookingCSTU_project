@@ -34,6 +34,7 @@ const {
 } = require("./utils/session-auth");
 const { createBookingRouter } = require("./routes/booking-api");
 const { createFeedbackRouter } = require("./routes/feedback-api");
+const { BOOKING_RULES } = require("./utils/booking-rules");
 
 const {
   db,
@@ -1931,10 +1932,10 @@ app.patch(
         await adminAccountDb.execute(
           `
           UPDATE users
-          SET suspended_until = DATE_ADD(?, INTERVAL 14 DAY)
+          SET suspended_until = DATE_ADD(?, INTERVAL ? DAY)
           WHERE user_id = ?
           `,
-          [suspendedAt, userId]
+          [suspendedAt, BOOKING_RULES.suspensionDays, userId]
         );
       } else {
         await adminAccountDb.execute(
@@ -1956,7 +1957,7 @@ app.patch(
         success: true,
         message:
           action === "suspend"
-            ? "บันทึกการระงับบัญชีเป็นเวลา 14 วันแล้ว"
+            ? `บันทึกการระงับบัญชีเป็นเวลา ${BOOKING_RULES.suspensionDays} วันแล้ว`
             : "ปลดระงับบัญชีแล้ว",
         suspended_until: updatedUsers[0]?.suspended_until || null
       });

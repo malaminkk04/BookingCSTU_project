@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const mysql = require("mysql2");
+const { BOOKING_RULES } = require("../utils/booking-rules");
 const {
   ACTIVE_BOOKING_STATUSES,
   BOOKING_STATUSES,
@@ -60,6 +61,41 @@ function resetMock(overrides = {}) {
 
 function normalizeSql(sql) {
   return sql.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+function formatTime(minutes) {
+  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(
+    minutes % 60
+  ).padStart(2, "0")}:00`;
+}
+
+function timeToMinutes(time) {
+  const [hours, minutes] = time.split(":").map(Number);
+  return hours * 60 + minutes;
+}
+
+function makeQuotaBookings(totalMinutes) {
+  const openingMinutes = timeToMinutes(BOOKING_RULES.openTime);
+  const serviceMinutes =
+    timeToMinutes(BOOKING_RULES.closeTime) - openingMinutes;
+  const bookings = [];
+  let remaining = totalMinutes;
+
+  while (remaining > 0) {
+    const duration = Math.min(remaining, serviceMinutes);
+    const status = ["completed", "reserved", "checked_in", "no_show"][
+      bookings.length % 4
+    ];
+    bookings.push({
+      booking_date: getNextWeekday(),
+      start_time: BOOKING_RULES.openTime,
+      end_time: formatTime(openingMinutes + duration),
+      status
+    });
+    remaining -= duration;
+  }
+
+  return bookings;
 }
 
 const connection = {
@@ -333,6 +369,10 @@ function getNextSaturday() {
   return date;
 }
 
+function getNextSunday() {
+  return shiftDate(getNextSaturday(), 1);
+}
+
 function getElapsedServiceSlot() {
   const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Asia/Bangkok",
@@ -391,9 +431,9 @@ test("creates a valid student booking and commits the mocked transaction", async
     status: "reserved",
     quota: {
       month: booking.date.slice(0, 7),
-      limit_minutes: 1200,
+      limit_minutes: BOOKING_RULES.quotaMinutes,
       used_minutes: 60,
-      remaining_minutes: 1140
+      remaining_minutes: BOOKING_RULES.quotaMinutes - 60
     }
   });
   assert.equal(state.commitCount, 1);
@@ -436,15 +476,16 @@ test("rejects malformed booking dates before acquiring a database connection", a
   assert.equal(state.connectionQueries.length, 0);
 });
 
-test("rejects weekend bookings before acquiring a database connection", async () => {
-  resetMock();
+test("creates bookings on Saturday and Sunday", async () => {
+  for (const date of [getNextSaturday(), getNextSunday()]) {
+    resetMock();
 
-  await assert.rejects(
-    database.addBooking(makeBooking({ date: getNextSaturday() })),
-    /เฉพาะวันจันทร์ถึงวันศุกร์/
-  );
+    const result = await database.addBooking(makeBooking({ date }));
 
-  assert.equal(state.connectionCount, 0);
+    assert.equal(result.booking_date, date);
+    assert.equal(state.connectionCount, 1);
+    assert.equal(state.commitCount, 1);
+  }
 });
 
 test("rejects booking durations below 30 minutes before database access", async () => {
@@ -454,7 +495,7 @@ test("rejects booking durations below 30 minutes before database access", async 
     database.addBooking(
       makeBooking({ start_time: "10:00", end_time: "10:29" })
     ),
-    /ระยะเวลาจองต้องอยู่ระหว่าง 30 นาที–2 ชั่วโมง/
+    /ระยะเวลาจองต้องอยู่ระหว่าง/
   );
 
   assert.equal(state.connectionCount, 0);
@@ -465,8 +506,8 @@ test("accepts 30-minute student bookings and enforces the monthly quota query un
     users: [{ user_id: 7, role: "student", no_show_count: 0, suspended_until: null }],
     quotaBookings: [{
       booking_date: `${getNextWeekday().slice(0, 7)}-02`,
-      start_time: "08:00:00",
-      end_time: "09:00:00",
+      start_time: BOOKING_RULES.openTime,
+      end_time: formatTime(timeToMinutes(BOOKING_RULES.openTime) + 60),
       status: "no_show"
     }]
   });
@@ -474,7 +515,7 @@ test("accepts 30-minute student bookings and enforces the monthly quota query un
   const booking = makeBooking({ start_time: "10:00", end_time: "10:30" });
   const result = await database.addBooking(booking);
   assert.equal(result.quota.used_minutes, 90);
-  assert.equal(result.quota.remaining_minutes, 1110);
+  assert.equal(result.quota.remaining_minutes, BOOKING_RULES.quotaMinutes - 90);
 
   const userLock = state.connectionQueries.findIndex(({ sql }) =>
     sql.startsWith("select user_id, role") && sql.includes("for update")
@@ -496,27 +537,12 @@ test("rejects quota overage for both booking roles without inserting", async () 
   for (const role of ["student", "teacher"]) {
     resetMock({
       users: [{ user_id: 7, role, no_show_count: 0, suspended_until: null }],
-      quotaBookings: [{
-        booking_date: getNextWeekday(),
-        start_time: "08:00:00",
-        end_time: "16:00:00",
-        status: "completed"
-      }, {
-        booking_date: getNextWeekday(),
-        start_time: "08:00:00",
-        end_time: "16:00:00",
-        status: "reserved"
-      }, {
-        booking_date: getNextWeekday(),
-        start_time: "08:00:00",
-        end_time: "12:00:00",
-        status: "checked_in"
-      }]
+      quotaBookings: makeQuotaBookings(BOOKING_RULES.quotaMinutes)
     });
 
     await assert.rejects(database.addBooking(makeBooking({
       start_time: "10:00", end_time: "10:30"
-    })), /20 ชั่วโมงต่อเดือน/);
+    })), new RegExp(`${BOOKING_RULES.quotaMinutes / 60} ชั่วโมงต่อเดือน`));
     assert.equal(state.connectionQueries.some(({ sql }) =>
       sql.startsWith("insert into bookings")
     ), false);
@@ -537,9 +563,9 @@ test("monthly quota query groups by booking date and separates December from Jan
   const query = state.poolQueries.at(-1);
   assert.deepEqual(december, {
     month: "2026-12",
-    limit_minutes: 1200,
+    limit_minutes: BOOKING_RULES.quotaMinutes,
     used_minutes: 120,
-    remaining_minutes: 1080
+    remaining_minutes: BOOKING_RULES.quotaMinutes - 120
   });
   assert.deepEqual(query.params, [7, "2026-12-01", "2027-01-01", "reserved", "checked_in", "completed", "no_show"]);
 });
@@ -973,12 +999,13 @@ test("room review transaction rejects another user's or non-completed booking", 
 });
 
 
-test("third no-show marks the booking and suspends the user for 14 days", async () => {
+test("configured no-show threshold suspends the user for the configured duration", async () => {
+  const suspensionCycle = BOOKING_RULES.noShowsBeforeSuspension + 1;
   resetMock({
     users: [{
       user_id: 7,
       role: "student",
-      no_show_count: 2,
+      no_show_count: suspensionCycle - 1,
       suspended_until: null
     }],
     bookings: [],
@@ -988,28 +1015,29 @@ test("third no-show marks the booking and suspends the user for 14 days", async 
   const result = await database.updateBookingStatuses();
 
   assert.deepEqual(result, { completed: true, no_show_processed: 1 });
-  assert.equal(state.users[0].no_show_count, 3);
+  assert.equal(state.users[0].no_show_count, suspensionCycle);
   assert.equal(state.userUpdates.length, 1);
   assert.match(state.userUpdates[0].sql, /suspended_until = date_add/);
-  assert.equal(state.userUpdates[0].params[0], 3);
-  assert.equal(state.userUpdates[0].params[3], 14);
+  assert.equal(state.userUpdates[0].params[0], suspensionCycle);
+  assert.equal(state.userUpdates[0].params[3], BOOKING_RULES.suspensionDays);
   assert.equal(state.userUpdates[0].params[4], 7);
   assert.equal(state.missedBookings[0].status, "no_show");
 
   const expectedUntil =
     Date.parse(`${state.userUpdates[0].params[1].replace(" ", "T")}+07:00`) +
-    14 * 86_400_000;
+    BOOKING_RULES.suspensionDays * 86_400_000;
 
   assert.equal(state.users[0].suspended_until.getTime(), expectedUntil);
 
   await database.updateBookingStatuses();
 
-  assert.equal(state.users[0].no_show_count, 3);
+  assert.equal(state.users[0].no_show_count, suspensionCycle);
   assert.equal(state.userUpdates.length, 1);
 });
 
-test("first and second no-shows increment without suspending", async () => {
-  for (const count of [0, 1]) {
+test("no-shows before the configured threshold increment without suspending", async () => {
+  const suspensionCycle = BOOKING_RULES.noShowsBeforeSuspension + 1;
+  for (const count of [0, suspensionCycle - 2]) {
     resetMock({
       users: [{
         user_id: 7,
@@ -1037,8 +1065,9 @@ test("first and second no-shows increment without suspending", async () => {
   }
 });
 
-test("sixth and ninth no-shows trigger another 14-day suspension", async () => {
-  for (const count of [5, 8]) {
+test("later no-show cycles trigger another configured suspension", async () => {
+  const suspensionCycle = BOOKING_RULES.noShowsBeforeSuspension + 1;
+  for (const count of [suspensionCycle - 1, suspensionCycle * 2 - 1]) {
     resetMock({
       users: [{
         user_id: 7,
@@ -1059,18 +1088,19 @@ test("sixth and ninth no-shows trigger another 14-day suspension", async () => {
     assert.equal(state.users[0].no_show_count, count + 1);
     assert.ok(state.users[0].suspended_until instanceof Date);
     assert.equal(state.userUpdates[0].params[0], count + 1);
-    assert.equal(state.userUpdates[0].params[3], 14);
+    assert.equal(state.userUpdates[0].params[3], BOOKING_RULES.suspensionDays);
   }
 });
 
-test("a new suspension extends an existing active suspension by 14 days", async () => {
+test("a new suspension extends an existing active suspension by the configured duration", async () => {
+  const suspensionCycle = BOOKING_RULES.noShowsBeforeSuspension + 1;
   const until = new Date(Date.now() + 5 * 86_400_000);
 
   resetMock({
     users: [{
       user_id: 7,
       role: "student",
-      no_show_count: 5,
+      no_show_count: suspensionCycle * 2 - 1,
       suspended_until: until
     }],
     bookings: [],
@@ -1079,22 +1109,23 @@ test("a new suspension extends an existing active suspension by 14 days", async 
 
   await database.updateBookingStatuses();
 
-  assert.equal(state.users[0].no_show_count, 6);
+  assert.equal(state.users[0].no_show_count, suspensionCycle * 2);
   assert.equal(
     state.users[0].suspended_until.getTime(),
-    until.getTime() + 14 * 86_400_000
+    until.getTime() + BOOKING_RULES.suspensionDays * 86_400_000
   );
   assert.match(state.userUpdates[0].sql, /greatest\(coalesce\(suspended_until/);
 });
 
-test("an expired suspension starts a new 14-day suspension from now", async () => {
+test("an expired suspension starts a new configured suspension from now", async () => {
+  const suspensionCycle = BOOKING_RULES.noShowsBeforeSuspension + 1;
   const expiredUntil = new Date(Date.now() - 5 * 86_400_000);
 
   resetMock({
     users: [{
       user_id: 7,
       role: "student",
-      no_show_count: 5,
+      no_show_count: suspensionCycle - 1,
       suspended_until: expiredUntil
     }],
     bookings: [],
@@ -1107,10 +1138,10 @@ test("an expired suspension starts a new 14-day suspension from now", async () =
     `${state.userUpdates[0].params[1].replace(" ", "T")}+07:00`
   );
 
-  assert.equal(state.users[0].no_show_count, 6);
+  assert.equal(state.users[0].no_show_count, suspensionCycle);
   assert.equal(
     state.users[0].suspended_until.getTime(),
-    now + 14 * 86_400_000
+    now + BOOKING_RULES.suspensionDays * 86_400_000
   );
 });
 
@@ -1118,7 +1149,7 @@ test("a no-show batch updates each booking owner's counter separately", async ()
   resetMock({
     users: [
       { user_id: 7, role: "student", no_show_count: 0, suspended_until: null },
-      { user_id: 8, role: "teacher", no_show_count: 2, suspended_until: null }
+      { user_id: 8, role: "teacher", no_show_count: BOOKING_RULES.noShowsBeforeSuspension, suspended_until: null }
     ],
     bookings: [],
     missedBookings: [
@@ -1133,7 +1164,10 @@ test("a no-show batch updates each booking owner's counter separately", async ()
 
   const result = await database.updateBookingStatuses();
   assert.equal(result.no_show_processed, 2);
-  assert.deepEqual(state.users.map((user) => user.no_show_count), [1, 3]);
+  assert.deepEqual(state.users.map((user) => user.no_show_count), [
+    1,
+    BOOKING_RULES.noShowsBeforeSuspension + 1
+  ]);
   assert.equal(state.userUpdates.length, 2);
   assert.deepEqual(state.missedBookings.map(({ status }) => status), [
     "no_show", "no_show", "cancelled", "checked_in", "completed", "no_show"

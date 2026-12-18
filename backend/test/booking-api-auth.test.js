@@ -8,6 +8,7 @@ const {
   authenticateLogin
 } = require("../utils/login-flow");
 const { createBookingRouter } = require("../routes/booking-api");
+const { BOOKING_RULES } = require("../utils/booking-rules");
 const {
   createAuthenticateSession,
   requireAdmin
@@ -38,7 +39,7 @@ async function withBookingApi(run) {
   ]);
   const state = {
     users: new Map([
-      [1, { user_id: 1, role: "student", no_show_count: 2, suspended_until: "2026-11-20 10:00:00" }],
+      [1, { user_id: 1, role: "student", no_show_count: BOOKING_RULES.noShowsBeforeSuspension, suspended_until: "2026-11-20 10:00:00" }],
       [2, { user_id: 2, role: "teacher", no_show_count: 0, suspended_until: null }],
       [3, { user_id: 3, role: "admin", no_show_count: 0, suspended_until: null }]
     ]),
@@ -145,9 +146,9 @@ async function withBookingApi(run) {
       state.calls.push(["getMonthlyBookingQuota", Number(userId), date]);
       return {
         month: date.slice(0, 7),
-        limit_minutes: 1200,
+        limit_minutes: BOOKING_RULES.quotaMinutes,
         used_minutes: 90,
-        remaining_minutes: 1110
+        remaining_minutes: BOOKING_RULES.quotaMinutes - 90
       };
     },
     createBooking: async (booking) => {
@@ -162,9 +163,9 @@ async function withBookingApi(run) {
         status: "reserved",
         quota: {
           month: booking.date.slice(0, 7),
-          limit_minutes: 1200,
+          limit_minutes: BOOKING_RULES.quotaMinutes,
           used_minutes: 60,
-          remaining_minutes: 1140
+          remaining_minutes: BOOKING_RULES.quotaMinutes - 60
         }
       };
       state.bookings.push(created);
@@ -237,6 +238,18 @@ function createGpsCoordinates(distanceMeters) {
   };
 }
 
+test("booking rules are public and returned from the backend configuration", async () => {
+  await withBookingApi(async ({ request }) => {
+    const response = await request("/api/booking-rules");
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(response.body, {
+      success: true,
+      data: BOOKING_RULES
+    });
+  });
+});
+
 test("Booking endpoints reject missing, invalid, absent, and expired sessions", async () => {
   await withBookingApi(async ({ request, state, sessions }) => {
     const protectedRequests = [
@@ -283,7 +296,7 @@ test("a valid session reads only its own bookings despite spoofed headers and qu
       [101, 303]
     );
     assert.deepEqual(response.body.account, {
-      no_show_count: 2,
+      no_show_count: BOOKING_RULES.noShowsBeforeSuspension,
       suspended_until: "2026-11-20 10:00:00"
     });
     assert.deepEqual(
@@ -326,9 +339,9 @@ test("booking creation uses session identity and ignores spoofed header, body, a
     assert.equal(response.status, 201);
     assert.deepEqual(response.body.quota, {
       month: "2026-11",
-      limit_minutes: 1200,
+      limit_minutes: BOOKING_RULES.quotaMinutes,
       used_minutes: 60,
-      remaining_minutes: 1140
+      remaining_minutes: BOOKING_RULES.quotaMinutes - 60
     });
     assert.equal(state.bookings.at(-1).user_id, 1);
     assert.deepEqual(
@@ -343,7 +356,7 @@ test("booking creation uses session identity and ignores spoofed header, body, a
 test("suspended account receives 403 ACCOUNT_SUSPENDED when creating a booking", async () => {
   await withBookingApi(async ({ request, state }) => {
     const suspensionMessage =
-      "บัญชีถูกระงับการจองชั่วคราว 2 สัปดาห์ เนื่องจากไม่มาใช้งานเกิน 2 ครั้ง";
+      "บัญชีถูกระงับการจองชั่วคราว 14 วัน เนื่องจากไม่มาใช้งานเกิน 2 ครั้ง";
 
     const error = new Error(suspensionMessage);
     error.code = "ACCOUNT_SUSPENDED";
@@ -390,9 +403,9 @@ test("monthly quota API uses only authenticated user identity and validates the 
     assert.equal(response.status, 200);
     assert.deepEqual(response.body.quota, {
       month: "2026-12",
-      limit_minutes: 1200,
+      limit_minutes: BOOKING_RULES.quotaMinutes,
       used_minutes: 90,
-      remaining_minutes: 1110
+      remaining_minutes: BOOKING_RULES.quotaMinutes - 90
     });
     assert.deepEqual(state.calls.filter(([name]) => name === "getMonthlyBookingQuota"), [
       ["getMonthlyBookingQuota", 1, "2026-12-31"]

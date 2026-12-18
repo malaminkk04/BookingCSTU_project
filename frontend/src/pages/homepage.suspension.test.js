@@ -20,7 +20,25 @@ jest.mock("../components/RoomImage", () => ({
 }));
 
 const SUSPENSION_MESSAGE =
-  "บัญชีของคุณถูกระงับการจองชั่วคราว 2 สัปดาห์ เนื่องจากไม่มาใช้งานเกิน 2 ครั้ง";
+  "บัญชีของคุณถูกระงับการจองชั่วคราว 14 วัน เนื่องจากไม่มาใช้งานเกิน 2 ครั้ง";
+
+const BOOKING_RULES = {
+  openTime: "08:00",
+  closeTime: "16:00",
+  quotaMinutes: 1200,
+  minBookingMinutes: 30,
+  maxBookingMinutes: 300,
+  bookingIntervalMinutes: 30,
+  timeSlotIntervalMinutes: 15,
+  maxAdvanceMonths: 1,
+  cancelLimitMinutes: 30,
+  checkInGraceMinutes: 15,
+  noShowsBeforeSuspension: 2,
+  suspensionDays: 14,
+  checkInLocation: { latitude: 14.0735763, longitude: 100.606303 },
+  checkInRadiusMeters: 500,
+  allowedWeekdays: [0, 1, 2, 3, 4, 5, 6],
+};
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -129,6 +147,14 @@ describe("Homepage account suspension popup", () => {
       .mockImplementation(() => {});
 
     fetchMock = jest.fn(async (url, options = {}) => {
+      if (url.endsWith("/api/booking-rules") && options.method !== "POST") {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ success: true, data: BOOKING_RULES }),
+        };
+      }
+
       if (
         url.includes("/api/rooms") &&
         options.method === "GET"
@@ -275,6 +301,46 @@ describe("Homepage account suspension popup", () => {
     expect(getSuspensionPopup()).toBeTruthy();
 
     expect(alertSpy).not.toHaveBeenCalled();
+  });
+
+  test("เลือกและส่งคำขอจองวันเสาร์ได้", async () => {
+    await renderHomepage();
+
+    const dateFilter = container.querySelector("#bookingDateFilter");
+    await act(async () => dateFilter.click());
+
+    const calendar = container.querySelector("#bookingDateFilterCalendar");
+    const calendarDays = Array.from(calendar.querySelectorAll("tbody button"));
+    const saturday = calendarDays.find((button) => button.textContent.trim() === "21");
+    const sunday = calendarDays.find((button) => button.textContent.trim() === "22");
+
+    expect(saturday).toBeTruthy();
+    expect(sunday).toBeTruthy();
+    expect(saturday.disabled).toBe(false);
+    expect(sunday.disabled).toBe(false);
+
+    await act(async () => {
+      saturday.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const bookingForm = await openBookingForm();
+    const bookingDate = container.querySelector("#bookingDate");
+    expect(bookingDate.textContent).toContain("21");
+    expect(
+      Array.from(container.querySelector("#endHour").options)
+        .map((option) => option.value)
+    ).toContain("13");
+
+    await submitBookingForm(bookingForm);
+
+    const bookingRequest = fetchMock.mock.calls.find(
+      ([url, options = {}]) =>
+        url.endsWith("/api/bookings") && options.method === "POST"
+    );
+    expect(bookingRequest).toBeTruthy();
+    expect(JSON.parse(bookingRequest[1].body).date).toBe("2026-11-21");
   });
 
   test("แสดง Popup เมื่อ Backend แจ้งว่า ACCOUNT_SUSPENDED", async () => {
